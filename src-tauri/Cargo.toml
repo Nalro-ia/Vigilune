@@ -1,6 +1,6 @@
 [package]
 name = "vigilune"
-version = "2.3.0"
+version = "2.4.0"
 description = "Vigilune, le bouclier du réseau domestique"
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
@@ -27,6 +27,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 version = "0.61"
 features = [
   "Win32_Foundation",
+  "Win32_NetworkManagement_Dns",
   "Win32_NetworkManagement_IpHelper",
   "Win32_NetworkManagement_Ndis",
   "Win32_Networking_NetworkListManager",
@@ -40,6 +41,7 @@ features = [
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_LibraryLoader",
   "Win32_System_Registry",
   "Win32_System_Services",
   "Win32_System_Threading",

@@ -18,7 +18,7 @@ export interface Porte {
   signature: string; editeur: string; proto: string; port: number; adresse: string; exposee: boolean;
   niveau: Niveau; raison: string; statut: "a_verifier" | "autorise" | "regle"; ouverte: boolean; bloque: boolean;
   premiere_vue: number; derniere_vue: number;
-  description: string; quoi: string; conseil: string;
+  description: string; lanceur: string; site: string; quoi: string; conseil: string;
 }
 export interface Evenement { id: number; quand: number; niveau: Niveau; categorie: string; titre: string; detail: string }
 export interface Ouverture {

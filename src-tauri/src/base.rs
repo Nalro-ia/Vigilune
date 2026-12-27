@@ -77,6 +77,8 @@ pub fn preparer(c: Connection) -> Result<Connection> {
         ("appareils", "examen", NOMBRE),
         ("appareils", "bloque", NOMBRE),
         ("portes", "description", TEXTE),
+        ("portes", "lanceur", TEXTE),
+        ("portes", "site", TEXTE),
     ] {
         let existe: bool = c.query_row("SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2", [table, colonne], |l| l.get(0))?;
         if !existe {
@@ -226,6 +228,8 @@ pub struct Porte {
     pub premiere_vue: i64,
     pub derniere_vue: i64,
     pub description: String,
+    pub lanceur: String,
+    pub site: String,
     pub quoi: String,
     pub conseil: String,
     /// Le pare-feu de Windows lui coupe le réseau, à la demande de l'utilisateur.
@@ -243,7 +247,7 @@ pub fn portes(c: &Connection) -> Result<Vec<Porte>> {
 fn lire_portes(c: &Connection) -> Result<Vec<Porte>> {
     c.prepare(
         "SELECT cle, sens, programme, chemin, service, signature, editeur, proto, port, adresse, exposee,
-                niveau, raison, statut, ouverte, premiere_vue, derniere_vue, description
+                niveau, raison, statut, ouverte, premiere_vue, derniere_vue, description, lanceur, site
          FROM portes ORDER BY ouverte DESC, derniere_vue DESC LIMIT 1000",
     )?
     .query_map([], |l| {
@@ -266,6 +270,8 @@ fn lire_portes(c: &Connection) -> Result<Vec<Porte>> {
             premiere_vue: l.get(15)?,
             derniere_vue: l.get(16)?,
             description: l.get(17)?,
+            lanceur: l.get(18)?,
+            site: l.get(19)?,
             quoi: String::new(),
             conseil: String::new(),
             bloque: false,

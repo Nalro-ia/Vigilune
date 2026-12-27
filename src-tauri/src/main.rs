@@ -13,6 +13,7 @@ mod freebox;
 mod igd;
 mod listes;
 mod livebox;
+mod origine;
 mod page;
 mod parefeu;
 mod presentation;
@@ -234,6 +235,7 @@ fn boucle_veille(app: AppHandle, s: Partage) {
         std::thread::sleep(Duration::from_millis(50));
     }
     let mut signatures = systeme::Signatures::default();
+    let mut origines = origine::Origines::default();
     let lecteurs = systeme::lecteurs();
     let mut services = systeme::services();
     let mut services_lus = Instant::now();
@@ -245,8 +247,9 @@ fn boucle_veille(app: AppHandle, s: Partage) {
             *s.bloques.write().unwrap_or_else(|e| e.into_inner()) = parefeu::bloques();
         }
         let resultat = systeme::connexions().and_then(|brut| {
-            let vues = veille::observer(&brut, &lecteurs, &mut signatures);
-            let contacts = listes::reperer(&brut, &s.listes.read().unwrap_or_else(|e| e.into_inner()), &lecteurs);
+            let mut vues = veille::observer(&brut, &lecteurs, &mut signatures);
+            let mut contacts = listes::reperer(&brut, &s.listes.read().unwrap_or_else(|e| e.into_inner()), &lecteurs);
+            origines.completer(&mut vues, &mut contacts, &lecteurs, &mut signatures);
             let mut c = s.base();
             let t = c.transaction().map_err(|e| e.to_string())?;
             let mut alertes = listes::enregistrer(&t, &contacts).map_err(|e| e.to_string())?;

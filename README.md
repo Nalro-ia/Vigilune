@@ -15,7 +15,7 @@
 - **Carte vivante** : chaque appareil relié à la box, en ligne ou non, et une alerte à chaque nouvel arrivant.
 - **« C'est quoi, cet appareil ? »** : marque, nom, indices, et un pas à pas pour le reconnaître.
 - **Examen quotidien** : 40 portes risquées testées sur chaque appareil. Elle frappe, elle n'entre pas, et n'essaie aucun mot de passe.
-- **Programmes de ce PC** : lesquels sont joignables, lesquels parlent avec Internet, signature vérifiée, conseil pour chacun.
+- **Programmes de ce PC** : lesquels sont joignables, lesquels parlent avec Internet, signature vérifiée, conseil pour chacun. Les alertes disent qui a lancé le programme et, si Windows s'en souvient, quel site il contacte.
 - **Pièges connus** : fausse box (ARP spoofing), second distributeur d'adresses (DHCP), contact avec un réseau dangereux connu.
 - **Bloquer et débloquer** : un programme par le pare-feu de Windows ; un appareil par la box (Bbox, Freebox ou Livebox). Toujours après votre confirmation.
 
@@ -26,7 +26,7 @@
 
 ## Installer
 
-1. Téléchargez **`Vigilune_2.3.0_x64-setup.exe`** dans la [dernière version](https://github.com/Nalro-ia/Vigilune/releases/latest).
+1. Téléchargez **`Vigilune_2.4.0_x64-setup.exe`** dans la [dernière version](https://github.com/Nalro-ia/Vigilune/releases/latest).
 2. Windows peut afficher « Windows a protégé votre ordinateur » : l'installeur n'est pas signé par un certificat payant. Cliquez sur **Informations complémentaires**, puis **Exécuter quand même**.
 3. Au premier lancement, répondez à « Êtes-vous chez vous ? ». La première journée est un apprentissage : les appareils trouvés sont ajoutés sans alerte.
 
@@ -60,6 +60,7 @@ Vous avez une de ces box ? Dites dans les *issues* ce qui marche ou non : ne pub
 ## Limites
 
 - Ce n'est ni un antivirus, ni une garantie : elle signale, vous décidez.
+- « Lancé par » et « Site probable » aident à comprendre une alerte, sans garantir qu'elle est sans danger. Ils manquent parfois : lanceur déjà fermé, ou site que Windows a oublié.
 - Elle ne voit pas ce que votre TV ou vos téléphones échangent avec Internet.
 - Une connexion de moins de 2 secondes peut lui échapper.
 - Un téléphone à adresse privée peut revenir comme « nouveau ».
@@ -81,7 +82,7 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 |---|---|
 | `appareils.rs`, `presentation.rs` | trouver les appareils (ARP) et leur demander leur nom (UPnP, mDNS) |
 | `examen.rs`, `distributeur.rs`, `listes.rs` | portes risquées, DHCP, réseaux dangereux |
-| `systeme.rs`, `veille.rs`, `connaissances.rs` | programmes du PC, règles d'alerte, explications |
+| `systeme.rs`, `veille.rs`, `connaissances.rs`, `origine.rs` | programmes du PC, règles d'alerte, explications, qui les a lancés |
 | `boitier.rs` | reconnaît la box et lui parle, quelle que soit sa marque |
 | `bbox.rs`, `freebox.rs`, `livebox.rs`, `igd.rs` | la Bbox, la Freebox, la Livebox, les autres (UPnP) |
 | `parefeu.rs` | le pare-feu de Windows |

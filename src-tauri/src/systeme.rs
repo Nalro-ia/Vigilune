@@ -7,14 +7,16 @@ use std::os::windows::io::AsRawHandle;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
-use windows::core::{w, GUID, PCWSTR, PWSTR};
+use windows::core::{s, w, GUID, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HANDLE, HWND};
+use windows::Win32::NetworkManagement::Dns::*;
 use windows::Win32::NetworkManagement::IpHelper::*;
 use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 use windows::Win32::Security::Cryptography::Catalog::*;
 use windows::Win32::Security::Cryptography::{CertGetNameStringW, CERT_NAME_SIMPLE_DISPLAY_TYPE};
 use windows::Win32::Security::WinTrust::*;
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, QueryDosDeviceW, VerQueryValueW};
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Services::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -195,6 +197,103 @@ pub fn chemin_programme(pid: u32, lecteurs: &[(String, String)]) -> String {
         }
     }
     brut
+}
+
+#[derive(Clone, Copy)]
+pub struct Processus {
+    pub parent: u32,
+    pub debut: i64,
+}
+
+/// Tous les programmes en marche, avec leur parent et l'heure de leur lancement (aucun droit administrateur requis).
+pub fn processus() -> HashMap<u32, Processus> {
+    let mut tous = HashMap::new();
+    let mut tampon = vec![0u64; 128 * 1024];
+    let mut lu = 0u32;
+    for _ in 0..5 {
+        let code = unsafe { NtQuerySystemInformation(5, tampon.as_mut_ptr().cast(), (tampon.len() * 8) as u32, &mut lu) };
+        match code as u32 {
+            0 => break,
+            // Tampon trop petit.
+            0xC0000004 => tampon = vec![0u64; tampon.len().max(lu as usize / 8) * 2],
+            _ => return tous,
+        }
+        lu = 0;
+    }
+    // Une fiche par programme (Windows 64 bits) : suivante à 0, lancement à 32, numéro à 80, parent à 88.
+    let octets = unsafe { std::slice::from_raw_parts(tampon.as_ptr().cast::<u8>(), lu as usize) };
+    let mut place = 0usize;
+    while let Some(fiche) = octets.get(place..place + 96) {
+        let nombre = |i: usize| i64::from_le_bytes(fiche[i..i + 8].try_into().unwrap_or_default());
+        tous.insert(nombre(80) as u32, Processus { parent: nombre(88) as u32, debut: nombre(32) });
+        match nombre(0) as u32 {
+            0 => break,
+            suivante => place += suivante as usize,
+        }
+    }
+    tous
+}
+
+#[repr(C)]
+struct NomEnMemoire {
+    suivant: *mut NomEnMemoire,
+    nom: *mut u16,
+    genre: u16,
+    longueur: u16,
+    drapeaux: u32,
+}
+
+/// Les adresses d'un site, seulement si Windows les a déjà en mémoire : « NO_WIRE » interdit toute question vers Internet.
+unsafe fn en_memoire(nom: PCWSTR, genre: DNS_TYPE) -> Vec<IpAddr> {
+    /// Sans elle, Windows ne rend que les réponses obtenues avec exactement les mêmes options.
+    const TOUTES_OPTIONS: DNS_QUERY_OPTIONS = DNS_QUERY_OPTIONS(0x8000);
+    let mut reponse: *mut DNS_RECORDA = std::ptr::null_mut();
+    let code = DnsQuery_W(nom, genre, DNS_QUERY_NO_WIRE_QUERY | TOUTES_OPTIONS, None, &mut reponse, None);
+    let mut trouvees = Vec::new();
+    let mut r = if code.0 == 0 { reponse } else { std::ptr::null_mut() };
+    while !r.is_null() {
+        match DNS_TYPE((*r).wType) {
+            DNS_TYPE_A => trouvees.push(v4((*r).Data.A.IpAddress)),
+            DNS_TYPE_AAAA => trouvees.push(v6((*r).Data.AAAA.Ip6Address.IP6Byte)),
+            _ => {}
+        }
+        r = (*r).pNext;
+    }
+    if !reponse.is_null() {
+        DnsFree(Some(reponse.cast()), DnsFreeRecordList);
+    }
+    trouvees
+}
+
+/// Les sites que ce PC a demandés récemment et qui mènent à ces adresses, d'après la mémoire de Windows. Aucune question n'est envoyée.
+pub fn noms_connus(adresses: &[IpAddr]) -> HashMap<IpAddr, Vec<String>> {
+    let mut trouves: HashMap<IpAddr, Vec<String>> = HashMap::new();
+    unsafe {
+        // Fonction non documentée : cherchée à la main, pour que Vigilune démarre même si Windows la retire un jour.
+        let Some(lire) = LoadLibraryExW(w!("dnsapi.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok().and_then(|d| GetProcAddress(d, s!("DnsGetCacheDataTable"))) else {
+            return trouves;
+        };
+        let lire: extern "system" fn(*mut *mut NomEnMemoire) -> i32 = std::mem::transmute(lire);
+        let mut ligne: *mut NomEnMemoire = std::ptr::null_mut();
+        if lire(&mut ligne) == 0 {
+            return trouves;
+        }
+        while !ligne.is_null() {
+            let l = std::ptr::read(ligne);
+            if !l.nom.is_null() {
+                if l.genre == DNS_TYPE_A.0 || l.genre == DNS_TYPE_AAAA.0 {
+                    for ip in en_memoire(PCWSTR(l.nom), DNS_TYPE(l.genre)).into_iter().filter(|ip| adresses.contains(ip)) {
+                        let nom: String = texte(PWSTR(l.nom)).trim_end_matches('.').to_lowercase().chars().take(100).collect();
+                        trouves.entry(ip).or_default().push(nom);
+                    }
+                }
+                DnsFree(Some(l.nom.cast()), DnsFreeFlat);
+            }
+            DnsFree(Some(ligne.cast()), DnsFreeFlat);
+            ligne = l.suivant;
+        }
+    }
+    trouves
 }
 
 /// Correspondance « \Device\HarddiskVolume3 » → « C: ».
@@ -442,5 +541,27 @@ fn controler(choix: WINTRUST_DATA_UNION_CHOICE, sujet: WINTRUST_DATA_0) -> (i32,
         donnees.dwStateAction = WTD_STATEACTION_CLOSE;
         WinVerifyTrust(sans_fenetre, &mut action, (&mut donnees as *mut WINTRUST_DATA).cast());
         (code, editeur)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un vrai site, jamais demandé par ce PC : si une question partait vers Internet, il aurait une réponse.
+    #[test]
+    #[ignore]
+    fn aucune_question_envoyee() {
+        for site in ["www.iana.org", "www.rfc-editor.org", "example.net"] {
+            let nom = large(site);
+            let lire = || unsafe { en_memoire(PCWSTR(nom.as_ptr()), DNS_TYPE_A) };
+            let avant = lire();
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            let apres = lire();
+            use std::net::ToSocketAddrs;
+            let existe = (site, 443).to_socket_addrs().is_ok();
+            println!("{site} : {} puis {} en mémoire ; existe {existe} ; après une vraie demande {}", avant.len(), apres.len(), lire().len());
+            assert!(avant.is_empty() && apres.is_empty() && existe && !lire().is_empty());
+        }
     }
 }

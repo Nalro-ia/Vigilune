@@ -112,10 +112,13 @@ pub fn actualiser(dossier: &Path) -> bool {
 }
 
 pub struct Contact {
+    pub pid: u32,
     pub chemin: String,
     pub ip: IpAddr,
     pub port: u16,
     pub qui: &'static str,
+    pub lanceur: String,
+    pub site: String,
 }
 
 /// Les programmes en liaison avec une adresse dangereuse, même si la liaison n'a pas abouti.
@@ -123,7 +126,7 @@ pub fn reperer(connexions: &[Connexion], listes: &Listes, lecteurs: &[(String, S
     connexions
         .iter()
         .filter(|c| !c.udp && c.pid != 0 && c.etat != Etat::Ecoute && systeme::est_publique(c.distant))
-        .filter_map(|c| Some(Contact { qui: listes.chercher(c.distant)?, chemin: systeme::chemin_programme(c.pid, lecteurs), ip: c.distant, port: c.port_distant }))
+        .filter_map(|c| Some(Contact { qui: listes.chercher(c.distant)?, chemin: systeme::chemin_programme(c.pid, lecteurs), ip: c.distant, port: c.port_distant, pid: c.pid, lanceur: String::new(), site: String::new() }))
         .collect()
 }
 
@@ -139,8 +142,11 @@ pub fn enregistrer(c: &Connection, contacts: &[Contact]) -> Result<Vec<Evenement
         base::regler(c, &cle, &maintenant().to_string())?;
         let programme = d.chemin.rsplit('\\').next().filter(|n| !n.is_empty()).unwrap_or("Un programme inconnu");
         let detail = format!(
-            "Adresse {}, porte {} : {}. Si vous ne connaissez pas ce programme, fermez-le et lancez une analyse antivirus. Un navigateur ou un logiciel de partage peut aussi y passer par hasard. Fichier : {}",
-            d.ip, d.port, d.qui, if d.chemin.is_empty() { "inconnu" } else { &d.chemin }
+            "Adresse {}, porte {} : {}. {}{}Si vous ne connaissez pas ce programme, fermez-le et lancez une analyse antivirus. Un navigateur ou un logiciel de partage peut aussi y passer par hasard. Fichier : {}",
+            d.ip, d.port, d.qui,
+            if d.site.is_empty() { String::new() } else { format!("Site probable : {}. ", d.site) },
+            if d.lanceur.is_empty() { String::new() } else { format!("{} ", d.lanceur) },
+            if d.chemin.is_empty() { "inconnu" } else { &d.chemin }
         );
         alertes.push(base::noter(c, "critique", "intrusion", &format!("{programme} a contacté une adresse dangereuse"), &detail)?);
     }
@@ -174,7 +180,7 @@ mod tests {
     #[test]
     fn une_alerte_par_jour() {
         let c = base::preparer(Connection::open_in_memory().unwrap()).unwrap();
-        let contact = |ip: &str| Contact { chemin: "C:\\a\\Faux.exe".into(), ip: ip.parse().unwrap(), port: 443, qui: "essai" };
+        let contact = |ip: &str| Contact { chemin: "C:\\a\\Faux.exe".into(), ip: ip.parse().unwrap(), port: 443, qui: "essai", pid: 9, lanceur: String::new(), site: String::new() };
         let a = enregistrer(&c, &[contact("1.19.0.1"), contact("1.19.0.1")]).unwrap();
         assert_eq!((a.len(), a[0].titre.as_str()), (1, "Faux.exe a contacté une adresse dangereuse"));
         assert!(enregistrer(&c, &[contact("1.19.0.1")]).unwrap().is_empty());

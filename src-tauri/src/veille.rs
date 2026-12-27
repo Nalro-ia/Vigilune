@@ -36,6 +36,9 @@ pub struct Observation {
     pub adresse: String,
     pub exposee: bool,
     pub pid: u32,
+    /// Qui l'a lancé, et le site contacté : voir `origine.rs`.
+    pub lanceur: String,
+    pub site: String,
 }
 
 fn nom_fichier(chemin: &str) -> String {
@@ -49,6 +52,11 @@ pub fn dossier_risque(chemin: &str) -> bool {
         .any(|d| c.contains(d))
 }
 
+/// Un outil de commande de Windows : ce qu'il fait dépend entièrement de qui le lance.
+pub fn est_outil(chemin: &str) -> bool {
+    INTERPRETES.contains(&nom_fichier(chemin).to_lowercase().as_str())
+}
+
 fn est_vigilune(chemin: &str) -> bool {
     static MOI: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     MOI.get_or_init(|| std::env::current_exe().map(|c| c.display().to_string()).unwrap_or_default()).eq_ignore_ascii_case(chemin)
@@ -56,10 +64,9 @@ fn est_vigilune(chemin: &str) -> bool {
 
 /// Niveau (info, attention, critique) et explication en français simple.
 pub fn evaluer(o: &Observation) -> (&'static str, String) {
-    let fichier = nom_fichier(&o.chemin).to_lowercase();
     let risque = dossier_risque(&o.chemin);
     let signe = o.signature.etat == "valide";
-    let interprete = INTERPRETES.contains(&fichier.as_str());
+    let interprete = est_outil(&o.chemin);
     let windows = signe && o.signature.editeur.starts_with("Microsoft Windows");
 
     if est_vigilune(&o.chemin) {
@@ -132,11 +139,13 @@ pub fn observer(connexions: &[Connexion], lecteurs: &[(String, String)], signatu
         let sortie = est_sortie(c);
         let (chemin, signature) = programmes[&c.pid].clone();
         let o = observation(c, sortie, chemin, signature);
-        match vues.get(&o.cle) {
+        // `Origines::completer` regroupe ensuite les outils de commande par lanceur.
+        let place = if sortie && est_outil(&o.chemin) { format!("{}|{}", o.cle, o.pid) } else { o.cle.clone() };
+        match vues.get(&place) {
             // Une même porte ouverte en local et sur le réseau : on garde la plus exposée.
             Some(v) if v.exposee || !o.exposee => {}
             _ => {
-                vues.insert(o.cle.clone(), o);
+                vues.insert(place, o);
             }
         }
     }
@@ -158,7 +167,7 @@ pub fn observation(c: &Connexion, sortie: bool, chemin: String, signature: Signa
         format!("ecoute|{}|{port}|{}|{qui}", if c.udp { "udp" } else { "tcp" }, if exposee { "reseau" } else { "local" })
     };
     let (ip, port): (IpAddr, u16) = if sortie { (c.distant, c.port_distant) } else { (c.local, c.port) };
-    Observation { cle, sortie, programme, chemin, signature, udp: c.udp, port, adresse: ip.to_string(), exposee, pid: c.pid }
+    Observation { cle, sortie, programme, chemin, signature, udp: c.udp, port, adresse: ip.to_string(), exposee, pid: c.pid, lanceur: String::new(), site: String::new() }
 }
 
 /// Compare avec la mémoire, note les changements et renvoie les événements qui méritent une notification.
@@ -178,25 +187,27 @@ pub fn enregistrer_portes(c: &Connection, vues: &[Observation], services: &HashM
         let (niveau, raison) = evaluer(o);
         let service = services.get(&o.pid).map(|s| s.join(", ")).unwrap_or_default();
         let lieu = if o.sortie {
-            format!("parle avec Internet ({}, porte {})", o.adresse, o.port)
+            format!("parle avec Internet ({}, porte {})", if o.site.is_empty() { &o.adresse } else { &o.site }, o.port)
         } else if o.exposee {
             format!("a ouvert la porte {} au réseau", o.port)
         } else {
             format!("a ouvert la porte {} sur ce PC", o.port)
         };
-        let detail = format!("{raison} Fichier : {}", if o.chemin.is_empty() { "inconnu" } else { &o.chemin });
+        let site = if o.site.is_empty() { String::new() } else { format!("Site probable : {} ({}). ", o.site, o.adresse) };
+        let lanceur = if o.lanceur.is_empty() { String::new() } else { format!("{} ", o.lanceur) };
+        let detail = format!("{raison} {lanceur}{site}Fichier : {}", if o.chemin.is_empty() { "inconnu" } else { &o.chemin });
         ouvertes.remove(&o.cle);
 
         match connue {
             None => {
                 c.execute(
                     "INSERT INTO portes (cle, sens, programme, chemin, service, signature, editeur, proto, port, adresse,
-                        exposee, niveau, raison, premiere_vue, derniere_vue, description)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15)",
+                        exposee, niveau, raison, premiere_vue, derniere_vue, description, lanceur, site)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15, ?16, ?17)",
                     params![
                         o.cle, if o.sortie { "sortie" } else { "ecoute" }, o.programme, o.chemin, service, o.signature.etat,
                         o.signature.editeur, if o.udp { "UDP" } else { "TCP" }, o.port, o.adresse, o.exposee, niveau, raison, quand,
-                        o.signature.description
+                        o.signature.description, o.lanceur, o.site
                     ],
                 )?;
                 if !premier {
@@ -216,10 +227,12 @@ pub fn enregistrer_portes(c: &Connection, vues: &[Observation], services: &HashM
                 c.execute(
                     "UPDATE portes SET port = ?2, adresse = ?3, niveau = ?4, raison = ?5, signature = ?6, editeur = ?7,
                         statut = ?8, ouverte = 1, derniere_vue = ?9, service = CASE WHEN ?10 = '' THEN service ELSE ?10 END,
-                        description = ?11
+                        description = ?11, lanceur = ?12,
+                        site = CASE WHEN ?13 = '' AND adresse = ?3 THEN site ELSE ?13 END
                      WHERE cle = ?1 AND (ouverte = 0 OR derniere_vue <= ?9 - 30 OR port <> ?2 OR adresse <> ?3 OR niveau <> ?4
-                        OR raison <> ?5 OR signature <> ?6 OR editeur <> ?7 OR statut <> ?8 OR description <> ?11)",
-                    params![o.cle, o.port, o.adresse, niveau, raison, o.signature.etat, o.signature.editeur, statut, quand, service, o.signature.description],
+                        OR raison <> ?5 OR signature <> ?6 OR editeur <> ?7 OR statut <> ?8 OR description <> ?11
+                        OR lanceur <> ?12 OR (?13 <> '' AND site <> ?13))",
+                    params![o.cle, o.port, o.adresse, niveau, raison, o.signature.etat, o.signature.editeur, statut, quand, service, o.signature.description, o.lanceur, o.site],
                 )?;
                 if remplace {
                     let avant = if editeur.is_empty() { "sans signature".into() } else { format!("signé par {editeur}") };
@@ -510,6 +523,25 @@ mod tests {
         assert_eq!(niveau(ecoute("127.0.0.1", 5432, r"C:\Program Files\D\d.exe", signe("Docker Inc"))), "info");
         assert_eq!(niveau(sortie(r"C:\Program Files\F\firefox.exe", signe("Mozilla Corporation"))), "info");
         assert_eq!(niveau(ecoute("::1", 5432, r"C:\Program Files\D\d.exe", signe("Docker Inc"))), "info");
+    }
+
+    #[test]
+    fn alerte_avec_son_origine() {
+        let (c, s) = (memoire(), HashMap::new());
+        enregistrer_portes(&c, &[], &s).unwrap();
+        let mut o = sortie(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", signe("Microsoft Windows"));
+        (o.lanceur, o.site) = ("Lancé par Cursor.".into(), "exemple.fr".into());
+        let e = enregistrer_portes(&c, &[o.clone()], &s).unwrap().remove(0);
+        assert_eq!((e.titre.as_str(), e.niveau.as_str()), ("powershell parle avec Internet (exemple.fr, porte 4444)", "attention"));
+        assert!(e.detail.contains("Lancé par Cursor. Site probable : exemple.fr (203.0.113.9). Fichier :"), "{}", e.detail);
+        let lue = |c: &Connection| base::portes(c).unwrap().remove(0);
+        // Windows a oublié le nom, mais l'adresse n'a pas bougé : on le garde. Autre adresse : on l'oublie.
+        o.site.clear();
+        enregistrer_portes(&c, &[o.clone()], &s).unwrap();
+        assert_eq!((lue(&c).site.as_str(), lue(&c).lanceur.as_str()), ("exemple.fr", "Lancé par Cursor."));
+        o.adresse = "203.0.113.10".into();
+        enregistrer_portes(&c, &[o], &s).unwrap();
+        assert_eq!(lue(&c).site, "");
     }
 
     #[test]

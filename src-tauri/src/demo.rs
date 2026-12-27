@@ -84,6 +84,7 @@ pub fn remplir(c: &Connection) -> Result<()> {
             params![format!("{sens}|{port}|{programme}"), sens, programme, chemin, if editeur.is_empty() { "absente" } else { "valide" }, editeur, port, adresse, exposee, niveau, raison, statut, quand - 20 * jour, quand],
         )?;
     }
+    c.execute("UPDATE portes SET lanceur = 'Lancé depuis le Bureau, un dossier ou le menu Démarrer.' WHERE programme = 'serveur-photos'", [])?;
     c.execute("INSERT INTO ouvertures VALUES (?1, 'upnp|1', 'upnp', 'Console d''Hugo', '9308', '192.168.0.17', 'udp', 1, 0)", [CLE])?;
     base::noter(c, "info", "box", "La box ouvre la porte 9308 à Internet", "« Console d'Hugo » mène à l'appareil 192.168.0.17.")?;
     base::noter(c, "critique", "appareil", "Clé TV de la chambre : Débogage Android (ADB)", "La porte 5555 est ouverte à toute la maison.")?;

@@ -112,7 +112,8 @@ function portesAVoir(e: Etat): Porte[][] {
   const groupes = new Map<string, Porte[]>();
   for (const p of e.portes) {
     if (p.statut !== "a_verifier" || p.niveau === "info" || p.bloque || !(p.ouverte || p.derniere_vue > e.maintenant - 86400)) continue;
-    const cle = p.chemin.toLowerCase() || p.programme;
+    // Un outil de commande a une ligne par lanceur (voir origine.rs).
+    const cle = (p.chemin.toLowerCase() || p.programme) + (p.cle.includes("|par|") ? p.lanceur : "");
     groupes.set(cle, [...(groupes.get(cle) ?? []), p]);
   }
   const rang = (g: Porte[]) => (enAlerte(g) ? ORDRE[g[0].niveau] : 3);
@@ -710,7 +711,7 @@ function LignePorte({ g, etat, agir }: { g: Porte[]; etat: Etat; agir: Agir }) {
   const [p] = g;
   const accepte = p.statut === "autorise", risque = p.niveau !== "info" && !p.bloque;
   const arrete = !g.some((x) => x.ouverte), calme = arrete && !enAlerte(g);
-  const lieu = (x: Porte) => (x.sens === "sortie" ? `Dernier contact : ${x.adresse}, porte ${x.port}` : `Porte ${x.port} (${x.proto}), ${x.exposee ? "ouverte au réseau" : "limitée à ce PC"}`);
+  const lieu = (x: Porte) => (x.sens === "sortie" ? `Dernier contact : ${x.site ? `${x.site} (${x.adresse})` : x.adresse}, porte ${x.port}` : `Porte ${x.port} (${x.proto}), ${x.exposee ? "ouverte au réseau" : "limitée à ce PC"}`);
   const decider = (statut: Porte["statut"]) => agir(Promise.all(g.map((x) => definirPorte(x.cle, statut))));
   return (
     <li className={accepte || calme || p.bloque ? "" : p.niveau}>
@@ -721,12 +722,13 @@ function LignePorte({ g, etat, agir }: { g: Porte[]; etat: Etat; agir: Agir }) {
         {risque && p.statut === "a_verifier" && arrete && <p className="arrete">{calme ? "Arrêté, plus de danger pour l'instant." : "Arrêté, mais il était risqué et a pu agir avant : à vérifier."}</p>}
         <p className="quoi">{p.quoi}</p>
         {[...new Set(g.map((x) => x.raison))].map((r) => <p key={r}>{r}</p>)}
+        {risque && [...new Set(g.map((x) => x.lanceur))].filter(Boolean).map((l) => <p key={l}><b>{l}</b></p>)}
         {risque && !accepte && !calme && <p><b>Que faire ?</b> {p.conseil}</p>}
         <p className="technique">{g.map((x) => <span className="ligne" key={x.cle}>{lieu(x)} · {x.ouverte ? "actif" : `vu ${quand(x.derniere_vue, etat.maintenant)}`}</span>)}{p.chemin}</p>
       </div>
       <div className="actions">
         {risque && p.statut === "a_verifier" && arrete && <button className="principal" title="Enlève cette ligne. Nouvelle alerte si le programme revient." onClick={() => decider("regle")}>C'est réglé</button>}
-        {risque && p.statut !== "regle" && <button title={accepte ? "Il sera de nouveau signalé." : "Vous connaissez ce programme. Plus d'alerte pour lui."} onClick={() => decider(accepte ? "a_verifier" : "autorise")}>{accepte ? "Ne plus accepter" : "Accepter"}</button>}
+        {risque && p.statut !== "regle" && <button title={accepte ? "Il sera de nouveau signalé." : p.cle.includes("|par|") ? "Plus d'alerte pour lui, seulement quand il est lancé de cette façon." : "Vous connaissez ce programme. Plus d'alerte pour lui."} onClick={() => decider(accepte ? "a_verifier" : "autorise")}>{accepte ? "Ne plus accepter" : "Accepter"}</button>}
         {(p.bloque || (risque && !accepte && p.chemin && !/^[a-z]:\\windows\\/i.test(p.chemin))) && <BoutonProgramme chemin={p.chemin} nom={p.programme} bloque={p.bloque} agir={agir} />}
       </div>
     </li>
