@@ -54,7 +54,7 @@ export default function App() {
     <div className="cadre">
       <nav aria-label="Pages">
         <div className={`marque ${etat.niveau}`}>
-          <Bouclier />
+          <Lune />
           <span>Vigilune</span>
         </div>
         <button className={page === "reseau" ? "actif" : ""} aria-current={page === "reseau" ? "page" : undefined} onClick={() => aller("haut")}>Réseau</button>
@@ -127,11 +127,19 @@ const servicesAVoir = (e: Etat) => e.services
   .filter((s) => !s.accepte && s.niveau !== "info" && !e.appareils.some((a) => a.mac === s.mac && a.bloque))
   .sort((a, b) => ORDRE[a.niveau] - ORDRE[b.niveau]);
 
-function Bouclier() {
+/** Le logo, en plus simple. Son centre prend la couleur du moment : bleu, orange ou rouge. */
+function Lune() {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 2 21 5.4v6.2c0 5.4-3.7 9-9 10.6-5.3-1.6-9-5.2-9-10.6V5.4Z" />
-      <circle cx="12" cy="11.6" r="3.2" />
+    <svg className="lune" viewBox="293 135 656 656" aria-hidden="true">
+      <defs>
+        <linearGradient id="lune" gradientUnits="userSpaceOnUse" x1="400" y1="200" x2="800" y2="740">
+          <stop offset="0" stopColor="#a8e6ff" /><stop offset=".55" stopColor="#5a8bff" /><stop offset="1" stopColor="#b65cff" />
+        </linearGradient>
+      </defs>
+      <path d="M828 209A318 318 0 1 0 939 525A264 264 0 1 1 828 209Z" fill="url(#lune)" />
+      <path d="M695 458 559 340M695 458 838 359M695 458 713 623" stroke="#4aa8ff" strokeWidth="26" />
+      <g fill="#eaf4ff"><circle cx="559" cy="340" r="40" /><circle cx="838" cy="359" r="40" /><circle cx="713" cy="623" r="40" /></g>
+      <circle className="coeur" cx="695" cy="458" r="80" />
     </svg>
   );
 }
@@ -251,7 +259,7 @@ function Reseau({ etat, aVoir, agir, programmes }: { etat: Etat; aVoir: Porte[][
   return (
     <>
       <header className={`bilan ${premiere ? "" : etat.niveau}`} id="haut">
-        <Bouclier />
+        <Lune />
         <div>
           <h1>{titre}</h1>
           <p>{detail}</p>

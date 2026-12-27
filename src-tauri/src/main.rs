@@ -143,21 +143,59 @@ impl Vigilune {
 }
 
 /// Petit bouclier rond dessiné à la volée : vert, orange ou rouge.
+/// Le logo simplifié (`outils/icone.svg`), dessiné ici pour que son centre prenne la couleur du moment.
 fn icone(niveau: &str) -> Image<'static> {
-    let vif = match niveau {
-        "critique" => [240, 88, 88],
-        "attention" => [240, 178, 74],
-        _ => [61, 214, 140],
+    const TAILLE: usize = 32;
+    const FINESSE: usize = 4;
+    let coeur = match niveau {
+        "critique" => [255.0, 80.0, 80.0],
+        "attention" => [240.0, 178.0, 74.0],
+        _ => [53.0, 180.0, 255.0],
     };
-    let mut pixels = Vec::with_capacity(32 * 32 * 4);
-    for y in 0..32 {
-        for x in 0..32 {
-            let d = ((x as f32 - 15.5).powi(2) + (y as f32 - 15.5).powi(2)).sqrt();
-            let [r, v, b] = if d <= 5.5 || (d > 10.0 && d <= 14.0) { vif } else { [18, 28, 26] };
-            pixels.extend([r, v, b, if d <= 14.0 { 255 } else { 0 }]);
+    let points: [(f32, f32); 3] = [(559.0, 340.0), (838.0, 359.0), (713.0, 623.0)];
+    let couleur = |x: f32, y: f32| -> Option<[f32; 3]> {
+        let loin = |(a, b): (f32, f32)| (x - a).hypot(y - b);
+        let centre = (695.0, 458.0);
+        if loin((621.0, 463.0)) > 320.0 {
+            return None;
         }
+        // Un peu plus gros que sur le logo : l'icône ne fait que quelques millimètres.
+        if loin(centre) <= 100.0 {
+            return Some(coeur);
+        }
+        if points.iter().any(|p| loin(*p) <= 50.0) {
+            return Some([234.0, 244.0, 255.0]);
+        }
+        let trait_ = points.iter().any(|p| {
+            let (dx, dy) = (p.0 - centre.0, p.1 - centre.1);
+            let t = (((x - centre.0) * dx + (y - centre.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+            loin((centre.0 + t * dx, centre.1 + t * dy)) <= 17.0
+        });
+        if trait_ {
+            return Some([74.0, 168.0, 255.0]);
+        }
+        if loin((676.0, 437.0)) > 268.0 {
+            let t = (((x - 400.0) * 400.0 + (y - 200.0) * 540.0) / (400.0f32 * 400.0 + 540.0 * 540.0)).clamp(0.0, 1.0);
+            let (a, b, u) = if t < 0.55 { ([168.0, 230.0, 255.0], [90.0, 139.0, 255.0], t / 0.55) } else { ([90.0, 139.0, 255.0], [182.0, 92.0, 255.0], (t - 0.55) / 0.45) };
+            return Some(std::array::from_fn(|i| a[i] + (b[i] - a[i]) * u));
+        }
+        Some([7.0, 11.0, 28.0])
+    };
+    let pas = 656.0 / (TAILLE * FINESSE) as f32;
+    let mut pixels = Vec::with_capacity(TAILLE * TAILLE * 4);
+    for i in 0..TAILLE * TAILLE {
+        let (mut somme, mut pleins) = ([0.0f32; 3], 0.0f32);
+        for k in 0..FINESSE * FINESSE {
+            let (px, py) = ((i % TAILLE) * FINESSE + k % FINESSE, (i / TAILLE) * FINESSE + k / FINESSE);
+            if let Some(c) = couleur(293.0 + (px as f32 + 0.5) * pas, 135.0 + (py as f32 + 0.5) * pas) {
+                (0..3).for_each(|n| somme[n] += c[n]);
+                pleins += 1.0;
+            }
+        }
+        pixels.extend(somme.map(|v| (v / pleins.max(1.0)) as u8));
+        pixels.push((255.0 * pleins / (FINESSE * FINESSE) as f32) as u8);
     }
-    Image::new_owned(pixels, 32, 32)
+    Image::new_owned(pixels, TAILLE as u32, TAILLE as u32)
 }
 
 fn peindre(app: &AppHandle, s: &Vigilune, avant: &mut &'static str) {
@@ -870,4 +908,18 @@ fn main() {
                 api.prevent_exit();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icone_change_avec_l_alerte() {
+        for (niveau, coeur) in [("calme", [53, 180, 255]), ("attention", [240, 178, 74]), ("critique", [255, 80, 80])] {
+            let i = icone(niveau);
+            let pixel = |x: usize, y: usize| &i.rgba()[(y * 32 + x) * 4..][..4];
+            assert_eq!((&pixel(19, 15)[..3], pixel(19, 15)[3], pixel(0, 0)[3]), (&coeur[..], 255, 0));
+        }
+    }
 }

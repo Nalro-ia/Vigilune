@@ -1,5 +1,7 @@
 # Vigilune
 
+<p align="center"><img src="docs/logo.webp" alt="Logo de Vigilune : un croissant de lune autour d'un petit réseau" width="380"></p>
+
 **Le gardien de votre réseau domestique, pour Windows.** Vigilune montre qui est connecté chez vous, surveille les programmes de votre PC, et explique chaque alerte en français simple.
 
 *A home network guardian for Windows (French interface): device map, program monitoring, plain-language alerts.*
@@ -24,7 +26,7 @@
 
 ## Installer
 
-1. Téléchargez **`Vigilune_2.2.0_x64-setup.exe`** dans la [dernière version](https://github.com/Nalro-ia/Vigilune/releases/latest).
+1. Téléchargez **`Vigilune_2.3.0_x64-setup.exe`** dans la [dernière version](https://github.com/Nalro-ia/Vigilune/releases/latest).
 2. Windows peut afficher « Windows a protégé votre ordinateur » : l'installeur n'est pas signé par un certificat payant. Cliquez sur **Informations complémentaires**, puis **Exécuter quand même**.
 3. Au premier lancement, répondez à « Êtes-vous chez vous ? ». La première journée est un apprentissage : les appareils trouvés sont ajoutés sans alerte.
 
