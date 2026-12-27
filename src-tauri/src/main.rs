@@ -1,0 +1,874 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod appareils;
+mod base;
+mod bbox;
+mod coffre;
+mod connaissances;
+mod demo;
+mod distributeur;
+mod examen;
+mod igd;
+mod listes;
+mod page;
+mod parefeu;
+mod presentation;
+mod systeme;
+mod veille;
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::time::{Duration, Instant};
+
+use rusqlite::{params, Connection};
+use serde_json::{json, Value};
+use tauri::image::Image;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
+
+const PAUSE_VEILLE: Duration = Duration::from_secs(2);
+const PAUSE_SCAN: Duration = Duration::from_secs(60);
+const PAUSE_PRESENTATION: Duration = Duration::from_secs(600);
+const PAUSE_DISTRIBUTEUR: Duration = Duration::from_secs(300);
+/// Chaque appareil est réexaminé une fois par jour, en secondes.
+const PAUSE_EXAMEN: i64 = 86_400;
+
+/// Un réseau que Sentinelle ne surveille pas : elle attend la réponse de l'utilisateur, ou il a dit non.
+#[derive(Clone, serde::Serialize)]
+struct Ailleurs {
+    #[serde(skip)]
+    cle: String,
+    nom: String,
+    refuse: bool,
+}
+
+struct Sentinelle {
+    /// Une maison inventée, pour essayer sans rien toucher.
+    demo: bool,
+    ailleurs: Mutex<Option<Ailleurs>>,
+    igd: igd::Lecteur,
+    base: Mutex<Connection>,
+    dossier: PathBuf,
+    reseau: Mutex<Option<appareils::Reseau>>,
+    dernier_passage: AtomicI64,
+    dernier_scan: AtomicI64,
+    scan_en_cours: AtomicBool,
+    scan_demande: AtomicBool,
+    /// Les appareils à examiner sans attendre, celui en cours, et la dernière réponse sur les distributeurs d'adresses.
+    examens_demandes: Mutex<HashSet<String>>,
+    examen_en_cours: Mutex<String>,
+    distributeurs: Mutex<(i64, Vec<String>)>,
+    listes: RwLock<listes::Listes>,
+    /// La fenêtre affiche ses premières données, ou il n'y en a pas à attendre.
+    affichee: AtomicBool,
+    erreur: Mutex<String>,
+    page: Mutex<Option<page::Page>>,
+    bbox: bbox::Bbox,
+    /// Les programmes coupés par le pare-feu de Windows, en minuscules.
+    bloques: RwLock<HashSet<String>>,
+}
+
+type Partage = Arc<Sentinelle>;
+
+impl Sentinelle {
+    fn base(&self) -> MutexGuard<'_, Connection> {
+        self.base.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn signaler(&self, texte: String) {
+        *self.erreur.lock().unwrap_or_else(|e| e.into_inner()) = texte;
+    }
+    fn cle_reseau(&self) -> String {
+        self.reseau.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.cle.clone()).unwrap_or_default()
+    }
+
+    /// Un portable passe d'un Wi-Fi à l'autre : on ne fouille que la maison, jamais l'hôtel ou le bureau, sans un oui.
+    fn chez_moi(&self, r: appareils::Reseau) -> rusqlite::Result<Option<appareils::Reseau>> {
+        let cle = format!("foyer|{}", if r.identite.is_empty() { &r.cle } else { &r.identite });
+        let reponse = base::reglage(&self.base(), &cle)?;
+        let oui = match reponse.as_deref() {
+            Some(r) => r == "oui",
+            None => {
+                // La même box qu'avant : c'est la maison, même si Windows a renuméroté le réseau.
+                let mac = appareils::question_arp(r.passerelle);
+                let c = self.base();
+                let connue = mac.is_some() && base::reglage(&c, &format!("box|{}", r.cle))? == mac;
+                if connue {
+                    base::regler(&c, &cle, "oui")?;
+                }
+                connue
+            }
+        };
+        *self.ailleurs.lock().unwrap_or_else(|e| e.into_inner()) = (!oui).then(|| Ailleurs { cle, nom: r.nom.clone(), refuse: reponse.is_some() });
+        Ok(oui.then_some(r))
+    }
+
+    /// Les portes ouvertes vers Internet : la Bbox dit tout, les autres box disent ce que l'UPnP sait.
+    fn ouvertures(&self, r: &appareils::Reseau) -> Option<Vec<bbox::Ouverture>> {
+        let lues = self.bbox.ouvertures(r.passerelle);
+        if lues.is_some() || self.bbox.vue().pilotable {
+            return lues;
+        }
+        let (vue, portes) = self.igd.lire(r.ip, r.passerelle);
+        *self.bbox.vue.lock().unwrap_or_else(|e| e.into_inner()) = vue;
+        portes
+    }
+
+    /// calme, attention ou critique : la couleur du bouclier.
+    fn niveau(&self) -> rusqlite::Result<&'static str> {
+        let reseau = self.cle_reseau();
+        let c = self.base();
+        // Ce que l'utilisateur a bloqué est décidé : ce n'est plus une alerte.
+        let coupes: HashSet<String> = base::appareils(&c, &reseau)?.into_iter().filter(|a| a.bloque > 0).map(|a| a.mac).collect();
+        let services = examen::services(&c, &reseau)?;
+        let services = |niveau: &str| services.iter().filter(|s| !s.accepte && s.niveau == niveau && !coupes.contains(&s.mac)).count();
+        let bloques = self.bloques.read().unwrap_or_else(|e| e.into_inner());
+        // Un programme arrêté n'est plus un danger, sauf s'il était grave : il a pu agir avant.
+        let portes: Vec<(String, String)> = c
+            .prepare("SELECT niveau, chemin FROM portes WHERE statut = 'a_verifier' AND (ouverte = 1 OR (niveau = 'critique' AND derniere_vue > ?1))")?
+            .query_map([base::maintenant() - 86_400], |l| Ok((l.get(0)?, l.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let compte = |niveau: &str| portes.iter().filter(|(n, chemin)| n == niveau && !bloques.contains(&chemin.to_lowercase())).count();
+        let (critiques, attentions) = (compte("critique"), compte("attention"));
+        let nouveaux: usize = c.query_row("SELECT COUNT(*) FROM appareils WHERE nouveau = 1 AND bloque = 0 AND reseau = ?1", [&reseau], |l| l.get(0))?;
+        let portes_box: usize = c.query_row("SELECT COUNT(*) FROM ouvertures WHERE nouveau = 1", [], |l| l.get(0))?;
+        let intrusions: usize = c.query_row(
+            "SELECT COUNT(*) FROM evenements WHERE categorie = 'intrusion' AND id > COALESCE((SELECT CAST(valeur AS INTEGER) FROM reglages WHERE cle = 'intrusions_lues'), 0)",
+            [],
+            |l| l.get(0),
+        )?;
+        Ok(if critiques + intrusions + services("critique") > 0 {
+            "critique"
+        } else if attentions + nouveaux + portes_box + services("attention") > 0 {
+            "attention"
+        } else {
+            "calme"
+        })
+    }
+}
+
+/// Petit bouclier rond dessiné à la volée : vert, orange ou rouge.
+fn icone(niveau: &str) -> Image<'static> {
+    let vif = match niveau {
+        "critique" => [240, 88, 88],
+        "attention" => [240, 178, 74],
+        _ => [61, 214, 140],
+    };
+    let mut pixels = Vec::with_capacity(32 * 32 * 4);
+    for y in 0..32 {
+        for x in 0..32 {
+            let d = ((x as f32 - 15.5).powi(2) + (y as f32 - 15.5).powi(2)).sqrt();
+            let [r, v, b] = if d <= 5.5 || (d > 10.0 && d <= 14.0) { vif } else { [18, 28, 26] };
+            pixels.extend([r, v, b, if d <= 14.0 { 255 } else { 0 }]);
+        }
+    }
+    Image::new_owned(pixels, 32, 32)
+}
+
+fn peindre(app: &AppHandle, s: &Sentinelle, avant: &mut &'static str) {
+    let Ok(niveau) = s.niveau() else { return };
+    if niveau == *avant {
+        return;
+    }
+    *avant = niveau;
+    if let Some(t) = app.tray_by_id("sentinelle") {
+        let _ = t.set_icon(Some(icone(niveau)));
+        let _ = t.set_tooltip(Some(match niveau {
+            "critique" => "Sentinelle : alerte importante",
+            "attention" => "Sentinelle : quelque chose est à regarder",
+            _ => "Sentinelle : tout est calme",
+        }));
+    }
+}
+
+fn prevenir(app: &AppHandle, alertes: &[base::Evenement]) {
+    let envoyer = |titre: &str, corps: &str| {
+        let _ = app.notification().builder().title(titre).body(corps).show();
+    };
+    if alertes.len() > 3 {
+        envoyer("Sentinelle", &format!("{} nouvelles alertes. Ouvrez Sentinelle pour les voir.", alertes.len()));
+    } else {
+        for a in alertes {
+            envoyer(&a.titre, &a.detail);
+        }
+    }
+}
+
+fn boucle_veille(app: AppHandle, s: Partage) {
+    // La première vérification occupe le disque : elle laisse d'abord la fenêtre s'ouvrir.
+    let debut = Instant::now();
+    while !s.affichee.load(Ordering::Relaxed) && debut.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mut signatures = systeme::Signatures::default();
+    let lecteurs = systeme::lecteurs();
+    let mut services = systeme::services();
+    let mut services_lus = Instant::now();
+    let mut couleur = "";
+    loop {
+        if services_lus.elapsed() > Duration::from_secs(30) {
+            services = systeme::services();
+            services_lus = Instant::now();
+            *s.bloques.write().unwrap_or_else(|e| e.into_inner()) = parefeu::bloques();
+        }
+        let resultat = systeme::connexions().and_then(|brut| {
+            let vues = veille::observer(&brut, &lecteurs, &mut signatures);
+            let contacts = listes::reperer(&brut, &s.listes.read().unwrap_or_else(|e| e.into_inner()), &lecteurs);
+            let mut c = s.base();
+            let t = c.transaction().map_err(|e| e.to_string())?;
+            let mut alertes = listes::enregistrer(&t, &contacts).map_err(|e| e.to_string())?;
+            alertes.extend(veille::enregistrer_portes(&t, &vues, &services).map_err(|e| e.to_string())?);
+            t.commit().map_err(|e| e.to_string())?;
+            Ok(alertes)
+        });
+        match resultat {
+            Ok(alertes) => {
+                s.dernier_passage.store(base::maintenant(), Ordering::Relaxed);
+                s.signaler(String::new());
+                if !alertes.is_empty() {
+                    prevenir(&app, &alertes);
+                    let _ = app.emit("maj", ());
+                }
+            }
+            Err(e) => s.signaler(e),
+        }
+        peindre(&app, &s, &mut couleur);
+        std::thread::sleep(PAUSE_VEILLE);
+    }
+}
+
+/// Au lancement, on retrouve tout de suite les appareils déjà connus, sans attendre la recherche complète.
+fn retrouver(app: &AppHandle, s: &Sentinelle, r: &appareils::Reseau, connus: &[base::Appareil]) {
+    let noter = |mut vus: Vec<appareils::Trouve>, hotes: &[bbox::Hote]| {
+        // Un inconnu attend la vraie recherche, qui sait dire qui il est.
+        vus.retain(|t| connus.iter().any(|a| a.mac == t.mac));
+        if vus.is_empty() {
+            return;
+        }
+        let resultat = {
+            let mut c = s.base();
+            c.transaction().and_then(|t| {
+                let alertes = veille::enregistrer_appareils(&t, r, &vus, &HashMap::new())?;
+                veille::enregistrer_liens(&t, &r.cle, hotes)?;
+                t.commit()?;
+                Ok(alertes)
+            })
+        };
+        match resultat {
+            Ok(alertes) => prevenir(app, &alertes),
+            Err(e) => s.signaler(e.to_string()),
+        }
+        let _ = app.emit("maj", ());
+    };
+    std::thread::scope(|e| {
+        e.spawn(|| {
+            let hotes = s.ouvertures(r).and_then(|_| s.bbox.hotes()).unwrap_or_default();
+            noter(hotes.iter().filter(|h| h.actif).map(|h| appareils::Trouve { ip: h.ip, mac: h.mac.clone(), nom: String::new() }).collect(), &hotes);
+        });
+        let reponses = appareils::saluer(connus.iter().filter_map(|a| a.ip.parse().ok()).collect());
+        while let Ok(premier) = reponses.recv() {
+            // Les réponses arrivent en rafale : on les note ensemble.
+            std::thread::sleep(Duration::from_millis(120));
+            noter(std::iter::once(premier).chain(reponses.try_iter()).collect(), &[]);
+        }
+    });
+}
+
+fn boucle_appareils(app: AppHandle, s: Partage) {
+    let mut presentes: Option<Instant> = None;
+    loop {
+        let demande = s.scan_demande.swap(false, Ordering::Relaxed);
+        let avant = s.ailleurs.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|a| a.cle.clone());
+        let r = appareils::reseau().and_then(|r| s.chez_moi(r).unwrap_or_else(|e| { s.signaler(e.to_string()); None }));
+        let attente = s.ailleurs.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(a) = attente.filter(|a| !a.refuse && avant.as_ref() != Some(&a.cle)) {
+            let _ = app.notification().builder().title("Nouveau réseau").body(format!("Êtes-vous chez vous{} ? Sentinelle attend votre réponse avant de le surveiller.", if a.nom.is_empty() { String::new() } else { format!(", sur « {} »", a.nom) })).show();
+        }
+        *s.reseau.lock().unwrap_or_else(|e| e.into_inner()) = r.clone();
+        if let Some(r) = r {
+            s.scan_en_cours.store(true, Ordering::Relaxed);
+            let _ = app.emit("maj", ());
+            let connus = base::appareils(&s.base(), &r.cle).unwrap_or_default();
+            if s.dernier_scan.load(Ordering::Relaxed) == 0 {
+                retrouver(&app, &s, &r, &connus);
+            }
+            let habitues = connus.iter().filter_map(|a| a.ip.parse().ok()).collect();
+            let mut trouves = appareils::scanner(&r, &habitues);
+            // La box voit aussi les appareils en veille, qui ne répondent pas à la recherche.
+            let ouvertures = s.ouvertures(&r);
+            let hotes = ouvertures.as_ref().and_then(|_| s.bbox.hotes()).unwrap_or_default();
+            let coupes = if hotes.iter().any(|h| h.inscrit) || (!hotes.is_empty() && connus.iter().any(|a| a.bloque > 0)) { s.bbox.coupes() } else { None };
+            for h in hotes.iter().filter(|h| h.actif) {
+                if !trouves.iter().any(|t| t.mac == h.mac || t.ip == h.ip) {
+                    trouves.push(appareils::Trouve { ip: h.ip, mac: h.mac.clone(), nom: if appareils::nom_banal(&h.nom) { String::new() } else { h.nom.clone() } });
+                }
+            }
+            // Les absents aussi ont un nom chez la box, sauf si leur adresse a été donnée à un autre.
+            let noms: Vec<(String, String)> = connus
+                .iter()
+                .filter(|a| (a.nom_reseau.is_empty() || a.genre == "autre") && !trouves.iter().any(|t| t.mac == a.mac || t.ip.to_string() == a.ip))
+                .filter_map(|a| Some((a.mac.clone(), appareils::nom_reseau(r.passerelle, a.ip.parse().ok()?))))
+                .collect();
+            // Un inconnu vient d'arriver : on lui demande qui il est avant de prévenir.
+            let inconnu = trouves.iter().any(|t| !connus.iter().any(|a| a.mac == t.mac));
+            let cartes = if demande || inconnu || presentes.is_none_or(|p| p.elapsed() > PAUSE_PRESENTATION) {
+                presentes = Some(Instant::now());
+                presentation::presenter(r.ip)
+            } else {
+                HashMap::new()
+            };
+            let resultat = {
+                let mut c = s.base();
+                c.transaction().and_then(|t| {
+                    let mut alertes = veille::enregistrer_appareils(&t, &r, &trouves, &cartes)?;
+                    if let Some(o) = &ouvertures {
+                        alertes.extend(veille::enregistrer_ouvertures(&t, &r.cle, o)?);
+                    }
+                    veille::enregistrer_liens(&t, &r.cle, &hotes)?;
+                    if let Some(coupes) = &coupes {
+                        alertes.extend(veille::verifier_blocages(&t, &r.cle, coupes)?);
+                    }
+                    for (mac, nom) in &noms {
+                        veille::retenir_nom(&t, &r.cle, mac, nom)?;
+                    }
+                    t.commit()?;
+                    Ok(alertes)
+                })
+            };
+            match resultat {
+                Ok(alertes) => {
+                    s.dernier_scan.store(base::maintenant(), Ordering::Relaxed);
+                    prevenir(&app, &alertes);
+                }
+                Err(e) => s.signaler(e.to_string()),
+            }
+            s.scan_en_cours.store(false, Ordering::Relaxed);
+        }
+        let _ = app.emit("maj", ());
+        let debut = Instant::now();
+        while debut.elapsed() < PAUSE_SCAN && !s.scan_demande.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+}
+
+/// Les listes d'adresses dangereuses, relues au démarrage puis renouvelées chaque jour.
+fn boucle_listes(app: AppHandle, s: Partage) {
+    let dossier = s.dossier.join("listes");
+    let charger = || {
+        *s.listes.write().unwrap_or_else(|e| e.into_inner()) = listes::Listes::charger(&dossier);
+        let _ = app.emit("maj", ());
+    };
+    charger();
+    // Le démarrage d'abord, le téléchargement ensuite.
+    std::thread::sleep(Duration::from_secs(10));
+    loop {
+        if listes::actualiser(&dossier) {
+            charger();
+        }
+        std::thread::sleep(Duration::from_secs(3600));
+    }
+}
+
+/// Une fois par jour, on frappe aux portes de chaque appareil présent ; toutes les cinq minutes, on demande qui distribue les adresses.
+fn boucle_examen(app: AppHandle, s: Partage) {
+    let verrou = |m: &Mutex<HashSet<String>>| m.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut distribue: Option<Instant> = None;
+    let mut absents: HashMap<String, Instant> = HashMap::new();
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        // La première recherche doit être finie : on n'examine que les présents. Un examen demandé n'attend pas.
+        if s.dernier_scan.load(Ordering::Relaxed) == 0 && verrou(&s.examens_demandes).is_empty() {
+            continue;
+        }
+        let Some(r) = s.reseau.lock().unwrap_or_else(|e| e.into_inner()).clone() else { continue };
+        if verrou(&s.examens_demandes).is_empty() && distribue.is_none_or(|d| d.elapsed() > PAUSE_DISTRIBUTEUR) {
+            distribue = Some(Instant::now());
+            // Port occupé un instant par Windows : on réessaiera au tour suivant.
+            if let Ok(offres) = distributeur::demander(&r) {
+                let resultat = distributeur::enregistrer(&s.base(), &r, &offres);
+                match resultat {
+                    Ok(alertes) => prevenir(&app, &alertes),
+                    Err(e) => s.signaler(e.to_string()),
+                }
+                *s.distributeurs.lock().unwrap_or_else(|e| e.into_inner()) = (base::maintenant(), offres.iter().map(|o| o.de.to_string()).collect());
+                let _ = app.emit("maj", ());
+            }
+        }
+        let demandes = verrou(&s.examens_demandes);
+        let quand = base::maintenant();
+        let appareils = base::appareils(&s.base(), &r.cle).unwrap_or_default();
+        let suivant = appareils
+            .into_iter()
+            .filter(|a| demandes.contains(&a.mac) || absents.get(&a.mac).is_none_or(|d| d.elapsed() > PAUSE_DISTRIBUTEUR))
+            .filter(|a| a.ip != r.ip.to_string() && (demandes.contains(&a.mac) || (a.derniere_vue > quand - 180 && a.examen < quand - PAUSE_EXAMEN)))
+            .min_by_key(|a| (!demandes.contains(&a.mac), a.examen));
+        let Some(a) = suivant else { continue };
+        *s.examen_en_cours.lock().unwrap_or_else(|e| e.into_inner()) = a.mac.clone();
+        let _ = app.emit("maj", ());
+        let ip = a.ip.parse().ok();
+        // L'adresse est-elle toujours à lui ? Sinon on noterait les portes d'un autre.
+        if let Some(ip) = ip.filter(|ip| appareils::question_arp(*ip).is_some_and(|m| m == a.mac)) {
+            let mut ouvertes = examen::frapper(ip);
+            let connues = examen::connues(&s.base(), &r.cle, &a.mac).unwrap_or_default();
+            // Une porte qui ne répond plus a droit à un second essai avant d'être dite fermée.
+            let muettes: Vec<u16> = connues.into_iter().filter(|p| !ouvertes.contains(p)).collect();
+            ouvertes.extend(examen::frapper_a(ip, &muettes));
+            let resultat = {
+                let mut c = s.base();
+                c.transaction().and_then(|t| {
+                    let alertes = examen::enregistrer(&t, &r.cle, &a.mac, &ouvertes)?;
+                    t.commit()?;
+                    Ok(alertes)
+                })
+            };
+            match resultat {
+                Ok(alertes) => prevenir(&app, &alertes),
+                Err(e) => s.signaler(e.to_string()),
+            }
+        } else {
+            // Endormi ou parti : on le laisse tranquille quelques minutes.
+            std::thread::sleep(Duration::from_secs(2));
+            absents.insert(a.mac.clone(), Instant::now());
+        }
+        s.examens_demandes.lock().unwrap_or_else(|e| e.into_inner()).remove(&a.mac);
+        s.examen_en_cours.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let _ = app.emit("maj", ());
+    }
+}
+
+fn texte<T>(r: rusqlite::Result<T>) -> Result<T, String> {
+    r.map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn etat(s: State<Partage>) -> Result<Value, String> {
+    s.affichee.store(true, Ordering::Relaxed);
+    let niveau = texte(s.niveau())?;
+    let reseau = s.cle_reseau();
+    let erreur = s.erreur.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let vue_box = s.bbox.vue();
+    let ailleurs = s.ailleurs.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let examen = s.examen_en_cours.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let listes = { let l = s.listes.read().unwrap_or_else(|e| e.into_inner()); (l.quand, l.nombre) };
+    let demandes = s.examens_demandes.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let distributeurs = s.distributeurs.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let bloques = s.bloques.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let c = s.base();
+    let mut portes = texte(base::portes(&c))?;
+    for p in &mut portes {
+        p.bloque = bloques.contains(&p.chemin.to_lowercase());
+    }
+    Ok(json!({
+        "box": vue_box,
+        "demo": s.demo,
+        "ailleurs": ailleurs,
+        "passerelle": s.reseau.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.passerelle.to_string()).unwrap_or_default(),
+        "bloques": bloques,
+        "ouvertures": texte(base::ouvertures(&c, &reseau))?,
+        "niveau": niveau,
+        "reseau": reseau,
+        "ce_pc": s.reseau.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.mac_locale.clone()).unwrap_or_default(),
+        "maintenant": base::maintenant(),
+        "dernier_passage": s.dernier_passage.load(Ordering::Relaxed),
+        "dernier_scan": s.dernier_scan.load(Ordering::Relaxed),
+        "scan_en_cours": s.scan_en_cours.load(Ordering::Relaxed),
+        "fin_apprentissage": texte(veille::fin_apprentissage(&c, &reseau))?,
+        "intrusions_lues": texte(base::reglage(&c, "intrusions_lues"))?.and_then(|v| v.parse::<i64>().ok()).unwrap_or(0),
+        "appareils": texte(base::appareils(&c, &reseau))?,
+        "services": texte(examen::services(&c, &reseau))?,
+        "portes_testees": examen::NOMBRE,
+        "examen_en_cours": examen,
+        "examens_demandes": demandes,
+        "distributeurs": { "quand": distributeurs.0, "liste": distributeurs.1 },
+        "listes": { "quand": listes.0, "nombre": listes.1 },
+        "portes": portes,
+        "evenements": texte(base::evenements(&c, 500))?,
+        "erreur": erreur,
+        "dossier": if s.demo { "%LOCALAPPDATA%\\Sentinelle".into() } else { s.dossier.display().to_string() },
+    }))
+}
+
+#[tauri::command(async)]
+fn definir_appareil(s: State<Partage>, mac: String, nom: String, genre: String, statut: String) -> Result<(), String> {
+    if !["connu", "a_identifier", "surveille"].contains(&statut.as_str()) {
+        return Err("Statut inconnu".into());
+    }
+    texte(base::nommer(&s.base(), &s.cle_reseau(), &mac, &nom, &genre, &statut))
+}
+
+/// « Êtes-vous chez vous ? »
+#[tauri::command(async)]
+fn definir_foyer(s: State<Partage>, oui: bool) -> Result<(), String> {
+    let a = s.ailleurs.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or("Ce réseau est déjà surveillé.")?;
+    texte(base::regler(&s.base(), &a.cle, if oui { "oui" } else { "non" }))?;
+    *s.ailleurs.lock().unwrap_or_else(|e| e.into_inner()) = (!oui).then_some(Ailleurs { refuse: true, ..a });
+    s.scan_demande.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn examiner(s: State<Partage>, mac: String) {
+    if s.demo {
+        return;
+    }
+    s.examens_demandes.lock().unwrap_or_else(|e| e.into_inner()).insert(mac);
+}
+
+#[tauri::command(async)]
+fn accepter_service(s: State<Partage>, mac: String, port: u16, accepte: bool) -> Result<(), String> {
+    let reseau = s.cle_reseau();
+    texte(examen::accepter(&s.base(), &reseau, &mac, port, accepte))
+}
+
+/// Réponse immédiate : cet appareil est-il là, maintenant ?
+#[tauri::command(async)]
+fn sonder(s: State<Partage>, mac: String) -> Result<bool, String> {
+    if s.demo {
+        return Ok(true);
+    }
+    let reseau = s.cle_reseau();
+    let ip: String = texte(s.base().query_row("SELECT ip FROM appareils WHERE reseau = ?1 AND mac = ?2", params![reseau, mac], |l| l.get(0)))?;
+    let present = ip.parse().ok().and_then(appareils::question_arp).is_some_and(|m| m == mac);
+    if present {
+        texte(s.base().execute("UPDATE appareils SET derniere_vue = ?3 WHERE reseau = ?1 AND mac = ?2", params![reseau, mac, base::maintenant()]))?;
+    }
+    Ok(present)
+}
+
+/// Ouvre la page « C'est moi » et renvoie son adresse et le code à scanner.
+#[tauri::command(async)]
+fn ouvrir_page(app: AppHandle, s: State<Partage>) -> Result<Value, String> {
+    if s.demo {
+        return Err(demo::REFUS.into());
+    }
+    let r = s.reseau.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or("Aucun réseau domestique trouvé sur ce PC.")?;
+    // En développement, la page reste sur ce PC : pas de question du pare-feu pendant les essais.
+    let ip = if cfg!(debug_assertions) { std::net::Ipv4Addr::LOCALHOST } else { r.ip };
+    let partage = s.inner().clone();
+    let mut page = s.page.lock().unwrap_or_else(|e| e.into_inner());
+    if !page.as_ref().is_some_and(|p| p.ouverte()) {
+        *page = None;
+        *page = Some(page::Page::ouvrir(ip, Arc::new(move |de, nom: &str, genre: &str| {
+            let de = if de.is_loopback() { r.ip } else { de };
+            let mac = if de == r.ip { Some(r.mac_locale.clone()) } else { appareils::question_arp(de) };
+            let mac = mac.ok_or("Sentinelle n'a pas retrouvé cet appareil. Vérifiez qu'il est bien sur le Wi-Fi de la maison, puis réessayez.")?;
+            {
+                let mut c = partage.base();
+                let t = texte(c.transaction())?;
+                texte(veille::enregistrer_appareils(&t, &r, &[appareils::Trouve { ip: de, mac: mac.clone(), nom: String::new() }], &HashMap::new()))?;
+                texte(base::nommer(&t, &r.cle, &mac, nom, genre, "connu"))?;
+                texte(t.commit())?;
+            }
+            let _ = app.emit("maj", ());
+            let _ = app.emit("reconnu", nom);
+            Ok(())
+        }))?);
+    }
+    let adresse = page.as_ref().map(|p| p.adresse.clone()).unwrap_or_default();
+    let code = qrcode::QrCode::new(&adresse).map_err(|e| e.to_string())?;
+    let points: Vec<bool> = code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect();
+    Ok(json!({ "adresse": adresse, "largeur": code.width(), "points": points }))
+}
+
+#[tauri::command(async)]
+fn fermer_page(s: State<Partage>) {
+    *s.page.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+#[tauri::command(async)]
+fn definir_porte(s: State<Partage>, cle: String, statut: String) -> Result<(), String> {
+    if !["autorise", "a_verifier", "regle"].contains(&statut.as_str()) {
+        return Err("Statut inconnu".into());
+    }
+    let c = s.base();
+    let programme: String = texte(c.query_row("SELECT programme FROM portes WHERE cle = ?1", [&cle], |l| l.get(0)))?;
+    if texte(c.execute("UPDATE portes SET statut = ?2 WHERE cle = ?1 AND (?2 <> 'regle' OR ouverte = 0)", params![cle, statut]))? == 0 {
+        return Err(format!("{programme} vient de se relancer : il n'est pas encore réglé."));
+    }
+    let quoi = match statut.as_str() {
+        "autorise" => "accepté",
+        "regle" => "réglé, nouvelle alerte s'il revient",
+        _ => "à vérifier de nouveau",
+    };
+    texte(base::noter(&c, "info", "programme", &format!("{programme} : {quoi}"), "Décision prise dans Sentinelle."))?;
+    Ok(())
+}
+
+/// Un appareil qu'on a le droit de bloquer : ni la box, ni ce PC. Renvoie son nom et combien d'autres sont déjà bloqués.
+fn a_bloquer(s: &Sentinelle, mac: &str) -> Result<(String, usize), String> {
+    let r = s.reseau.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or("Aucun réseau domestique trouvé sur ce PC.")?;
+    let tous = texte(base::appareils(&s.base(), &r.cle))?;
+    let a = tous.iter().find(|a| a.mac == mac).ok_or("Appareil inconnu.")?;
+    if a.genre == "box" || a.ip == r.passerelle.to_string() {
+        return Err("C'est votre box : la bloquer couperait toute la maison.".into());
+    }
+    if a.mac == r.mac_locale || a.ip == r.ip.to_string() {
+        return Err("C'est ce PC : Sentinelle ne se coupe pas elle-même d'Internet.".into());
+    }
+    if !s.bbox.vue().pilotable {
+        return Err("Sentinelle ne sait bloquer un appareil qu'avec une Bbox. Avec votre box, faites-le depuis sa page de réglages.".into());
+    }
+    let nom = [&a.nom, &a.presente, &a.nom_reseau, &a.mac].into_iter().find(|n| !n.is_empty()).cloned().unwrap_or_default();
+    Ok((nom, tous.iter().filter(|b| b.bloque > 0 && b.mac != mac).count()))
+}
+
+/// Avant de confirmer : est-ce possible, et qu'est-ce que la box va changer d'autre ?
+#[tauri::command(async)]
+fn prevoir_blocage(s: State<Partage>, mac: String) -> Result<usize, String> {
+    a_bloquer(&s, &mac)?;
+    if s.demo {
+        return Ok(0);
+    }
+    Ok(s.bbox.prevoir()?.map_or(0, |a| a.inscrits.iter().filter(|m| **m != mac).count()))
+}
+
+#[tauri::command(async)]
+fn bloquer_appareil(s: State<Partage>, mac: String) -> Result<(), String> {
+    let (nom, _) = a_bloquer(&s, &mac)?;
+    let cle = format!("box_avant|{}", s.cle_reseau());
+    let avant = if s.demo { None } else { s.bbox.prevoir()? };
+    if let Some(a) = &avant {
+        // Écrit avant de toucher à la box : même après une panne, on saura la remettre comme avant.
+        texte(base::regler(&s.base(), &cle, &serde_json::to_string(a).map_err(|e| e.to_string())?))?;
+    }
+    if !s.demo {
+        s.bbox.bloquer(&mac, avant.as_ref())?;
+    }
+    let c = s.base();
+    texte(c.execute("UPDATE appareils SET bloque = ?3, nouveau = 0 WHERE reseau = ?1 AND mac = ?2", params![s.cle_reseau(), mac, base::maintenant()]))?;
+    texte(base::noter(&c, "info", "appareil", &format!("{nom} : bloqué"), "La box lui coupe Internet, jour et nuit. Décision prise dans Sentinelle."))?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn debloquer_appareil(s: State<Partage>, mac: String) -> Result<(), String> {
+    let (nom, autres) = a_bloquer(&s, &mac)?;
+    let cle = format!("box_avant|{}", s.cle_reseau());
+    let avant = if autres == 0 { texte(base::reglage(&s.base(), &cle))?.and_then(|v| serde_json::from_str(&v).ok()).or(Some(bbox::Avant::default())) } else { None };
+    if !s.demo {
+        s.bbox.debloquer(&mac, avant.as_ref())?;
+    }
+    let c = s.base();
+    texte(c.execute("UPDATE appareils SET bloque = 0 WHERE reseau = ?1 AND mac = ?2", params![s.cle_reseau(), mac]))?;
+    texte(base::noter(&c, "info", "appareil", &format!("{nom} : débloqué"), "Il retrouve Internet. Décision prise dans Sentinelle."))?;
+    Ok(())
+}
+
+/// Coupe ou rend le réseau à un programme de ce PC. Windows demande lui-même l'accord.
+#[tauri::command(async)]
+fn bloquer_programme(s: State<Partage>, chemin: String, bloquer: bool) -> Result<(), String> {
+    if s.demo {
+        return Err(demo::REFUS.into());
+    }
+    if !bloquer && !s.bloques.read().unwrap_or_else(|e| e.into_inner()).contains(&chemin.to_lowercase()) {
+        return Err("Ce programme n'est pas bloqué par Sentinelle.".into());
+    }
+    let resultat = parefeu::demander(&chemin, bloquer);
+    *s.bloques.write().unwrap_or_else(|e| e.into_inner()) = parefeu::bloques();
+    resultat?;
+    let nom = chemin.rsplit('\\').next().unwrap_or(&chemin);
+    let (quoi, detail) = if bloquer { ("bloqué", "Le pare-feu de Windows lui coupe le réseau, dans les deux sens.") } else { ("débloqué", "Il retrouve le réseau.") };
+    texte(base::noter(&s.base(), "info", "programme", &format!("{nom} : {quoi}"), &format!("{detail} Fichier : {chemin}")))?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn intrusions_lues(s: State<Partage>) -> Result<(), String> {
+    let c = s.base();
+    let dernier: i64 = texte(c.query_row("SELECT COALESCE(MAX(id), 0) FROM evenements", [], |l| l.get(0)))?;
+    texte(base::regler(&c, "intrusions_lues", &dernier.to_string()))
+}
+
+/// Le mot de passe va à la box, puis dans le coffre de Windows. Il n'est jamais écrit ailleurs.
+#[tauri::command(async)]
+fn connecter_box(s: State<Partage>, secret: String) -> Result<(), String> {
+    if s.demo {
+        return Err(demo::REFUS.into());
+    }
+    if !s.bbox.vue().pilotable {
+        return Err("Aucune Bbox trouvée sur ce réseau.".into());
+    }
+    s.bbox.connecter(&secret)?;
+    texte(base::noter(&s.base(), "info", "box", "Sentinelle est connectée à la box", "Aucun réglage n'est modifié, sauf quand vous bloquez un appareil."))?;
+    s.scan_demande.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn oublier_box(s: State<Partage>) {
+    if s.demo {
+        return;
+    }
+    s.bbox.oublier();
+}
+
+#[tauri::command(async)]
+fn ouvertures_lues(s: State<Partage>) -> Result<(), String> {
+    texte(s.base().execute("UPDATE ouvertures SET nouveau = 0", []))?;
+    Ok(())
+}
+
+#[tauri::command]
+fn scanner(s: State<Partage>) {
+    s.scan_demande.store(true, Ordering::Relaxed);
+}
+
+/// Ouvre la fenêtre, ou la ramène devant. À part, car Windows se bloque si on la crée depuis un clic.
+fn montrer(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let fenetre = app.get_webview_window("main").or_else(|| {
+            let modele = app.config().app.windows.first()?;
+            WebviewWindowBuilder::from_config(&app, modele).ok()?.build().ok()
+        });
+        if let Some(f) = fenetre {
+            let _ = f.show();
+            let _ = f.unminimize();
+            let _ = f.set_focus();
+        }
+    });
+}
+
+/// Ce que la fenêtre retient. Pas la visibilité : c'est le mode de lancement qui en décide.
+fn memoire_fenetre() -> StateFlags {
+    StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED
+}
+
+fn main() {
+    // Lancée avec les droits d'administrateur, juste le temps de poser ou retirer une règle du pare-feu.
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments.first().is_some_and(|a| a == parefeu::OPTION) {
+        std::process::exit(parefeu::executer(&arguments[1..]));
+    }
+    let demo = arguments.iter().any(|a| a == demo::OPTION);
+    let dossier = demo.then(|| std::env::temp_dir().join("Sentinelle-demo"))
+        .or_else(|| std::env::var_os("SENTINELLE_DATA").map(PathBuf::from))
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Sentinelle")))
+        .expect("Dossier de données introuvable");
+    let fichier_fenetre = dossier.join("fenetre.json").display().to_string();
+    let mut application = tauri::Builder::default();
+    // La démonstration peut tourner à côté de la vraie veille.
+    if !demo {
+        application = application.plugin(tauri_plugin_single_instance::init(|app, _, _| montrer(app)));
+    }
+    application
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--discret"])))
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(memoire_fenetre())
+                .with_filename(fichier_fenetre)
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![etat, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme])
+        .setup(move |app| {
+            std::fs::create_dir_all(&dossier)?;
+            let discret = std::env::args().any(|a| a == "--discret");
+            // Une maison neuve à chaque démonstration.
+            let base = if demo { base::preparer(Connection::open_in_memory()?)? } else { base::ouvrir(&dossier.join("sentinelle.db"))? };
+            if demo {
+                demo::remplir(&base)?;
+            }
+            let s: Partage = Arc::new(Sentinelle {
+                demo,
+                ailleurs: Mutex::new(None),
+                igd: igd::Lecteur::default(),
+                base: Mutex::new(base),
+                dossier,
+                reseau: Mutex::new(None),
+                dernier_passage: AtomicI64::new(0),
+                dernier_scan: AtomicI64::new(0),
+                scan_en_cours: AtomicBool::new(false),
+                scan_demande: AtomicBool::new(false),
+                examens_demandes: Mutex::new(HashSet::new()),
+                examen_en_cours: Mutex::new(String::new()),
+                distributeurs: Mutex::new((0, Vec::new())),
+                listes: RwLock::new(listes::Listes::default()),
+                affichee: AtomicBool::new(discret),
+                erreur: Mutex::new(String::new()),
+                page: Mutex::new(None),
+                bbox: bbox::Bbox::new(),
+                bloques: RwLock::new(if demo { HashSet::new() } else { parefeu::bloques() }),
+            });
+            app.manage(s.clone());
+
+            let ouvrir = MenuItem::with_id(app, "ouvrir", "Ouvrir", true, None::<&str>)?;
+            let arreter = MenuItem::with_id(app, "arreter", "Arrêter la veille", true, None::<&str>)?;
+            TrayIconBuilder::with_id("sentinelle")
+                .icon(icone("calme"))
+                .tooltip("Sentinelle")
+                .menu(&Menu::with_items(app, &[&ouvrir, &arreter])?)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, e| match e.id.as_ref() {
+                    "ouvrir" => montrer(app),
+                    "arreter" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|t, e| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                        montrer(t.app_handle());
+                    }
+                })
+                .build(app)?;
+
+            // Au démarrage de Windows, la veille se lance sans ouvrir de fenêtre.
+            if !discret {
+                montrer(app.handle());
+            }
+            if demo {
+                *s.reseau.lock().unwrap() = Some(demo::reseau());
+                *s.bbox.vue.lock().unwrap() = demo::vue();
+                *s.distributeurs.lock().unwrap() = (base::maintenant(), vec![demo::reseau().passerelle.to_string()]);
+                let a = app.handle().clone();
+                std::thread::spawn(move || {
+                    let mut couleur = "";
+                    loop {
+                        let _ = demo::vivre(&s.base());
+                        s.dernier_passage.store(base::maintenant(), Ordering::Relaxed);
+                        s.dernier_scan.store(base::maintenant(), Ordering::Relaxed);
+                        peindre(&a, &s, &mut couleur);
+                        std::thread::sleep(PAUSE_VEILLE);
+                    }
+                });
+                return Ok(());
+            }
+            let (a, b) = (app.handle().clone(), s.clone());
+            std::thread::spawn(move || boucle_veille(a, b));
+            let a = app.handle().clone();
+            let (b, partage) = (app.handle().clone(), s.clone());
+            std::thread::spawn(move || boucle_examen(b, partage));
+            let (b, partage) = (app.handle().clone(), s.clone());
+            std::thread::spawn(move || boucle_listes(b, partage));
+            std::thread::spawn(move || boucle_appareils(a, s));
+            Ok(())
+        })
+        .on_window_event(|f, e| match e {
+            // La fenêtre est vraiment fermée : près de l'horloge, seule la veille reste en mémoire.
+            WindowEvent::CloseRequested { .. } => {
+                let _ = f.app_handle().save_window_state(memoire_fenetre());
+            }
+            WindowEvent::Destroyed => {
+                if let Some(s) = f.try_state::<Partage>() {
+                    *s.page.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                }
+            }
+            // Aussi en quittant la fenêtre des yeux : le PC peut s'éteindre sans prévenir.
+            WindowEvent::Focused(false) => {
+                let _ = f.app_handle().save_window_state(memoire_fenetre());
+            }
+            _ => {}
+        })
+        .build(tauri::generate_context!())
+        .expect("Sentinelle n'a pas pu démarrer")
+        .run(|_, e| {
+            // Fermer la fenêtre n'arrête pas la veille ; seul « Arrêter la veille » le fait.
+            if let RunEvent::ExitRequested { api, code: None, .. } = e {
+                api.prevent_exit();
+            }
+        });
+}

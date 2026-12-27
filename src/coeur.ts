@@ -1,0 +1,114 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type Niveau = "info" | "attention" | "critique";
+
+export interface Appareil {
+  mac: string; ip: string; nom_reseau: string; nom: string; marque: string; type: string;
+  statut: "connu" | "a_identifier" | "surveille"; nouveau: boolean;
+  premiere_vue: number; derniere_vue: number; mac_aleatoire: boolean;
+  presente: string; modele: string; lien: string;
+  bande: string; signal: number; debit: number; mesure: number; examen: number;
+  /** Depuis quand la box lui coupe Internet (0 : non). */
+  bloque: number;
+}
+/** Une porte ouverte sur un appareil de la maison. */
+export interface Service { mac: string; port: number; nom: string; quoi: string; niveau: Niveau; conseil: string; accepte: boolean; premiere_vue: number }
+export interface Porte {
+  cle: string; sens: "ecoute" | "sortie"; programme: string; chemin: string; service: string;
+  signature: string; editeur: string; proto: string; port: number; adresse: string; exposee: boolean;
+  niveau: Niveau; raison: string; statut: "a_verifier" | "autorise" | "regle"; ouverte: boolean; bloque: boolean;
+  premiere_vue: number; derniere_vue: number;
+  description: string; quoi: string; conseil: string;
+}
+export interface Evenement { id: number; quand: number; niveau: Niveau; categorie: string; titre: string; detail: string }
+export interface Ouverture {
+  cle: string; source: "regle" | "upnp" | "dmz"; nom: string; port: string; ip: string; proto: string; active: boolean; nouveau: boolean;
+}
+export interface Etat {
+  demo: boolean; passerelle: string;
+  /** Un réseau pas (encore) surveillé : l'utilisateur doit dire s'il est chez lui. */
+  ailleurs: { nom: string; refuse: boolean } | null;
+  box: { presente: boolean; pilotable: boolean; lisible: boolean; modele: string; version: string; connectee: boolean; message: string }; ouvertures: Ouverture[];
+  niveau: "calme" | "attention" | "critique"; reseau: string; ce_pc: string; maintenant: number;
+  dernier_passage: number; dernier_scan: number; scan_en_cours: boolean; fin_apprentissage: number;
+  services: Service[]; portes_testees: number; examen_en_cours: string; examens_demandes: string[]; distributeurs: { quand: number; liste: string[] }; listes: { quand: number; nombre: number };
+  bloques: string[];
+  intrusions_lues: number; appareils: Appareil[]; portes: Porte[]; evenements: Evenement[];
+  erreur: string; dossier: string;
+}
+
+export const lireEtat = () => invoke<Etat>("etat");
+export const sonder = (mac: string) => invoke<boolean>("sonder", { mac });
+export const ouvrirPage = () => invoke<{ adresse: string; largeur: number; points: boolean[] }>("ouvrir_page");
+export const fermerPage = () => invoke("fermer_page");
+export const connecterBox = (secret: string) => invoke("connecter_box", { secret });
+export const oublierBox = () => invoke("oublier_box");
+export const ouverturesLues = () => invoke("ouvertures_lues");
+export const examiner = (mac: string) => invoke("examiner", { mac });
+export const accepterService = (s: Service, accepte: boolean) => invoke("accepter_service", { mac: s.mac, port: s.port, accepte });
+export const definirFoyer = (oui: boolean) => invoke("definir_foyer", { oui });
+export const scanner = () => invoke("scanner");
+export const intrusionsLues = () => invoke("intrusions_lues");
+export const definirPorte = (cle: string, statut: Porte["statut"]) => invoke("definir_porte", { cle, statut });
+export const definirAppareil = (a: Appareil, m: Partial<Pick<Appareil, "nom" | "type" | "statut">>) =>
+  invoke("definir_appareil", { mac: a.mac, nom: m.nom ?? a.nom, genre: m.type ?? a.type, statut: m.statut ?? a.statut });
+
+export const prevoirBlocage = (mac: string) => invoke<number>("prevoir_blocage", { mac });
+export const bloquerAppareil = (mac: string, oui: boolean) => invoke(oui ? "bloquer_appareil" : "debloquer_appareil", { mac });
+export const bloquerProgramme = (chemin: string, bloquer: boolean) => invoke("bloquer_programme", { chemin, bloquer });
+
+export const TYPES: Record<string, string> = {
+  telephone: "Téléphone", tablette: "Tablette", ordinateur: "Ordinateur", tv: "TV", console: "Console",
+  montre: "Montre", imprimante: "Imprimante", objet: "Objet connecté", box: "Box", autre: "Autre",
+};
+
+export const nomAppareil = (a: Appareil) =>
+  a.nom || a.presente || a.nom_reseau || (a.type === "box" ? "Box Internet" : a.marque ? `Appareil ${a.marque.split(/[ ,]/)[0]}` : "Appareil sans nom");
+
+/** Une piste en clair quand l'appareil ne dit pas lui-même ce qu'il est. */
+export function piste(a: Appareil): string {
+  const m = a.marque.toLowerCase();
+  if (a.presente || a.modele) {
+    // Certains appareils répètent leur nom dans leur modèle : une seule fois suffit.
+    const [nom, modele] = [a.presente.toLowerCase(), a.modele.toLowerCase()];
+    const dit = nom.includes(modele) ? a.presente : modele.includes(nom) ? a.modele : `${a.presente}, ${a.modele}`;
+    return `Il se présente lui-même comme « ${dit} ».`;
+  }
+  if (a.type !== "box" && a.nom_reseau) {
+    const marques: [RegExp, string][] = [[/redmi|xiaomi|poco|^mi-/i, "Xiaomi"], [/galaxy|^sm-/i, "Samsung"], [/iphone|ipad/i, "Apple"], [/pixel/i, "Google"]];
+    const marque = marques.find(([m]) => m.test(a.nom_reseau))?.[1];
+    const genre = { telephone: "un téléphone", tablette: "une tablette", montre: "une montre" }[a.type];
+    return `Votre box le connaît sous le nom « ${a.nom_reseau} »${genre ? ` : sans doute ${genre}${marque ? ` ${marque}` : ""}` : ""}.`;
+  }
+  if (a.type === "box") return "C'est votre box Internet.";
+  if (m.includes("nintendo")) return "C'est une console Nintendo, sans doute une Switch.";
+  if (m.includes("sony interactive")) return "C'est une PlayStation.";
+  if (m.includes("amazon")) return "C'est un appareil Amazon : enceinte Echo (Alexa), clé Fire TV, liseuse Kindle ou sonnette Ring.";
+  if (m.includes("apple")) return "C'est un appareil Apple : iPhone, iPad, montre, Mac ou Apple TV.";
+  if (a.mac_aleatoire) return "Il cache sa marque, comme le font les téléphones, tablettes et montres récents. C'est sans doute l'un d'eux.";
+  if (a.marque) return `Sa puce réseau est fabriquée par ${a.marque}, ce qui n'est pas toujours la marque écrite sur l'appareil.`;
+  return "Il ne donne aucune information sur lui.";
+}
+
+/** Ce que vaut le Wi-Fi d'un appareil. Seuils habituels des box. */
+export function wifi(a: Appareil): { note: "bon" | "moyen" | "faible"; barres: number; conseil: string } {
+  const fixe = a.type === "tv" || a.type === "console" || a.type === "ordinateur";
+  const cable = fixe ? " Le mieux pour un appareil qui ne bouge pas : un câble jusqu'à la box." : "";
+  if (a.signal <= -75) return { note: "faible", barres: 1, conseil: `Trop loin de la box, ou trop de murs entre les deux. Rapprochez-le, dégagez la box, ou ajoutez un répéteur.${cable}` };
+  if (a.signal <= -60) return { note: "moyen", barres: 2, conseil: `Suffisant pour une vidéo ou Internet. Si c'est lent, rapprochez-le de la box.${cable}` };
+  if (a.bande === "2,4") return { note: "bon", barres: 3, conseil: "Il capte bien, mais sur la bande 2,4 GHz, la plus lente. S'il accepte le 5 GHz, il ira plus vite dessus." };
+  return { note: "bon", barres: 3, conseil: "Rien à faire." };
+}
+
+export function quand(t: number, maintenant: number): string {
+  if (!t) return "jamais";
+  const s = Math.max(0, maintenant - t);
+  if (s < 90) return "à l'instant";
+  if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
+  const d = new Date(t * 1000);
+  const heure = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === new Date(maintenant * 1000).toDateString()) return `aujourd'hui à ${heure}`;
+  return `${d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} à ${heure}`;
+}
+
+export const ip = (texte: string) => texte.split(".").reduce((n, p) => n * 256 + Number(p), 0);
