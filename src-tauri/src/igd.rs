@@ -1,5 +1,5 @@
 //! Les portes ouvertes à Internet, sur les box qui parlent UPnP (la plupart). Lecture seule, sans mot de passe.
-//! Les règles posées à la main dans la box n'y figurent pas toujours : seule la Bbox les donne toutes.
+//! Les règles posées à la main dans la box n'y figurent pas toujours : il faut un accès à la box pour les avoir toutes.
 
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};

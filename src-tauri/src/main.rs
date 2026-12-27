@@ -3,13 +3,16 @@
 mod appareils;
 mod base;
 mod bbox;
+mod boitier;
 mod coffre;
 mod connaissances;
 mod demo;
 mod distributeur;
 mod examen;
+mod freebox;
 mod igd;
 mod listes;
+mod livebox;
 mod page;
 mod parefeu;
 mod presentation;
@@ -51,7 +54,6 @@ struct Sentinelle {
     /// Une maison inventée, pour essayer sans rien toucher.
     demo: bool,
     ailleurs: Mutex<Option<Ailleurs>>,
-    igd: igd::Lecteur,
     base: Mutex<Connection>,
     dossier: PathBuf,
     reseau: Mutex<Option<appareils::Reseau>>,
@@ -68,7 +70,7 @@ struct Sentinelle {
     affichee: AtomicBool,
     erreur: Mutex<String>,
     page: Mutex<Option<page::Page>>,
-    bbox: bbox::Bbox,
+    boitier: boitier::Boitier,
     /// Les programmes coupés par le pare-feu de Windows, en minuscules.
     bloques: RwLock<HashSet<String>>,
 }
@@ -105,17 +107,6 @@ impl Sentinelle {
         };
         *self.ailleurs.lock().unwrap_or_else(|e| e.into_inner()) = (!oui).then(|| Ailleurs { cle, nom: r.nom.clone(), refuse: reponse.is_some() });
         Ok(oui.then_some(r))
-    }
-
-    /// Les portes ouvertes vers Internet : la Bbox dit tout, les autres box disent ce que l'UPnP sait.
-    fn ouvertures(&self, r: &appareils::Reseau) -> Option<Vec<bbox::Ouverture>> {
-        let lues = self.bbox.ouvertures(r.passerelle);
-        if lues.is_some() || self.bbox.vue().pilotable {
-            return lues;
-        }
-        let (vue, portes) = self.igd.lire(r.ip, r.passerelle);
-        *self.bbox.vue.lock().unwrap_or_else(|e| e.into_inner()) = vue;
-        portes
     }
 
     /// calme, attention ou critique : la couleur du bouclier.
@@ -266,7 +257,7 @@ fn retrouver(app: &AppHandle, s: &Sentinelle, r: &appareils::Reseau, connus: &[b
     };
     std::thread::scope(|e| {
         e.spawn(|| {
-            let hotes = s.ouvertures(r).and_then(|_| s.bbox.hotes()).unwrap_or_default();
+            let hotes = s.boitier.ouvertures(r.ip, r.passerelle).and_then(|_| s.boitier.hotes()).unwrap_or_default();
             noter(hotes.iter().filter(|h| h.actif).map(|h| appareils::Trouve { ip: h.ip, mac: h.mac.clone(), nom: String::new() }).collect(), &hotes);
         });
         let reponses = appareils::saluer(connus.iter().filter_map(|a| a.ip.parse().ok()).collect());
@@ -299,9 +290,11 @@ fn boucle_appareils(app: AppHandle, s: Partage) {
             let habitues = connus.iter().filter_map(|a| a.ip.parse().ok()).collect();
             let mut trouves = appareils::scanner(&r, &habitues);
             // La box voit aussi les appareils en veille, qui ne répondent pas à la recherche.
-            let ouvertures = s.ouvertures(&r);
-            let hotes = ouvertures.as_ref().and_then(|_| s.bbox.hotes()).unwrap_or_default();
-            let coupes = if hotes.iter().any(|h| h.inscrit) || (!hotes.is_empty() && connus.iter().any(|a| a.bloque > 0)) { s.bbox.coupes() } else { None };
+            let ouvertures = s.boitier.ouvertures(r.ip, r.passerelle);
+            let hotes = ouvertures.as_ref().and_then(|_| s.boitier.hotes()).unwrap_or_default();
+            let mut a_verifier: Vec<String> = hotes.iter().filter(|h| h.inscrit).map(|h| h.mac.clone()).collect();
+            a_verifier.extend(connus.iter().filter(|a| a.bloque > 0 && !hotes.iter().any(|h| h.inscrit && h.mac == a.mac)).map(|a| a.mac.clone()));
+            let coupes = if hotes.is_empty() || a_verifier.is_empty() { None } else { s.boitier.coupes(&a_verifier) };
             for h in hotes.iter().filter(|h| h.actif) {
                 if !trouves.iter().any(|t| t.mac == h.mac || t.ip == h.ip) {
                     trouves.push(appareils::Trouve { ip: h.ip, mac: h.mac.clone(), nom: if appareils::nom_banal(&h.nom) { String::new() } else { h.nom.clone() } });
@@ -326,7 +319,7 @@ fn boucle_appareils(app: AppHandle, s: Partage) {
                 c.transaction().and_then(|t| {
                     let mut alertes = veille::enregistrer_appareils(&t, &r, &trouves, &cartes)?;
                     if let Some(o) = &ouvertures {
-                        alertes.extend(veille::enregistrer_ouvertures(&t, &r.cle, o)?);
+                        alertes.extend(veille::enregistrer_ouvertures(&t, &r.cle, o, s.boitier.releve())?);
                     }
                     veille::enregistrer_liens(&t, &r.cle, &hotes)?;
                     if let Some(coupes) = &coupes {
@@ -451,7 +444,7 @@ fn etat(s: State<Partage>) -> Result<Value, String> {
     let niveau = texte(s.niveau())?;
     let reseau = s.cle_reseau();
     let erreur = s.erreur.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let vue_box = s.bbox.vue();
+    let vue_box = s.boitier.vue();
     let ailleurs = s.ailleurs.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let examen = s.examen_en_cours.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let listes = { let l = s.listes.read().unwrap_or_else(|e| e.into_inner()); (l.quand, l.nombre) };
@@ -610,8 +603,8 @@ fn a_bloquer(s: &Sentinelle, mac: &str) -> Result<(String, usize), String> {
     if a.mac == r.mac_locale || a.ip == r.ip.to_string() {
         return Err("C'est ce PC : Sentinelle ne se coupe pas elle-même d'Internet.".into());
     }
-    if !s.bbox.vue().pilotable {
-        return Err("Sentinelle ne sait bloquer un appareil qu'avec une Bbox. Avec votre box, faites-le depuis sa page de réglages.".into());
+    if !s.boitier.vue().pilotable {
+        return Err("Sentinelle ne sait pas commander cette box. Faites-le depuis sa page de réglages.".into());
     }
     let nom = [&a.nom, &a.presente, &a.nom_reseau, &a.mac].into_iter().find(|n| !n.is_empty()).cloned().unwrap_or_default();
     Ok((nom, tous.iter().filter(|b| b.bloque > 0 && b.mac != mac).count()))
@@ -624,20 +617,20 @@ fn prevoir_blocage(s: State<Partage>, mac: String) -> Result<usize, String> {
     if s.demo {
         return Ok(0);
     }
-    Ok(s.bbox.prevoir()?.map_or(0, |a| a.inscrits.iter().filter(|m| **m != mac).count()))
+    Ok(s.boitier.prevoir(&mac)?.autres)
 }
 
 #[tauri::command(async)]
 fn bloquer_appareil(s: State<Partage>, mac: String) -> Result<(), String> {
     let (nom, _) = a_bloquer(&s, &mac)?;
-    let cle = format!("box_avant|{}", s.cle_reseau());
-    let avant = if s.demo { None } else { s.bbox.prevoir()? };
+    let cle = s.boitier.memoire(&s.cle_reseau(), &mac);
+    let avant = if s.demo { None } else { s.boitier.prevoir(&mac)?.avant };
     if let Some(a) = &avant {
         // Écrit avant de toucher à la box : même après une panne, on saura la remettre comme avant.
-        texte(base::regler(&s.base(), &cle, &serde_json::to_string(a).map_err(|e| e.to_string())?))?;
+        texte(base::regler(&s.base(), &cle, a))?;
     }
     if !s.demo {
-        s.bbox.bloquer(&mac, avant.as_ref())?;
+        s.boitier.bloquer(&mac, avant.as_deref())?;
     }
     let c = s.base();
     texte(c.execute("UPDATE appareils SET bloque = ?3, nouveau = 0 WHERE reseau = ?1 AND mac = ?2", params![s.cle_reseau(), mac, base::maintenant()]))?;
@@ -648,10 +641,10 @@ fn bloquer_appareil(s: State<Partage>, mac: String) -> Result<(), String> {
 #[tauri::command(async)]
 fn debloquer_appareil(s: State<Partage>, mac: String) -> Result<(), String> {
     let (nom, autres) = a_bloquer(&s, &mac)?;
-    let cle = format!("box_avant|{}", s.cle_reseau());
-    let avant = if autres == 0 { texte(base::reglage(&s.base(), &cle))?.and_then(|v| serde_json::from_str(&v).ok()).or(Some(bbox::Avant::default())) } else { None };
+    let cle = s.boitier.memoire(&s.cle_reseau(), &mac);
+    let avant = texte(base::reglage(&s.base(), &cle))?;
     if !s.demo {
-        s.bbox.debloquer(&mac, avant.as_ref())?;
+        s.boitier.debloquer(&mac, avant.as_deref(), autres == 0)?;
     }
     let c = s.base();
     texte(c.execute("UPDATE appareils SET bloque = 0 WHERE reseau = ?1 AND mac = ?2", params![s.cle_reseau(), mac]))?;
@@ -690,10 +683,10 @@ fn connecter_box(s: State<Partage>, secret: String) -> Result<(), String> {
     if s.demo {
         return Err(demo::REFUS.into());
     }
-    if !s.bbox.vue().pilotable {
-        return Err("Aucune Bbox trouvée sur ce réseau.".into());
+    if !s.boitier.vue().pilotable {
+        return Err("Sentinelle ne sait pas se connecter à cette box.".into());
     }
-    s.bbox.connecter(&secret)?;
+    s.boitier.connecter(&secret)?;
     texte(base::noter(&s.base(), "info", "box", "Sentinelle est connectée à la box", "Aucun réglage n'est modifié, sauf quand vous bloquez un appareil."))?;
     s.scan_demande.store(true, Ordering::Relaxed);
     Ok(())
@@ -704,7 +697,7 @@ fn oublier_box(s: State<Partage>) {
     if s.demo {
         return;
     }
-    s.bbox.oublier();
+    s.boitier.oublier();
 }
 
 #[tauri::command(async)]
@@ -777,7 +770,6 @@ fn main() {
             let s: Partage = Arc::new(Sentinelle {
                 demo,
                 ailleurs: Mutex::new(None),
-                igd: igd::Lecteur::default(),
                 base: Mutex::new(base),
                 dossier,
                 reseau: Mutex::new(None),
@@ -792,7 +784,7 @@ fn main() {
                 affichee: AtomicBool::new(discret),
                 erreur: Mutex::new(String::new()),
                 page: Mutex::new(None),
-                bbox: bbox::Bbox::new(),
+                boitier: boitier::Boitier::new(),
                 bloques: RwLock::new(if demo { HashSet::new() } else { parefeu::bloques() }),
             });
             app.manage(s.clone());
@@ -822,7 +814,7 @@ fn main() {
             }
             if demo {
                 *s.reseau.lock().unwrap() = Some(demo::reseau());
-                *s.bbox.vue.lock().unwrap() = demo::vue();
+                s.boitier.montrer(demo::vue());
                 *s.distributeurs.lock().unwrap() = (base::maintenant(), vec![demo::reseau().passerelle.to_string()]);
                 let a = app.handle().clone();
                 std::thread::spawn(move || {

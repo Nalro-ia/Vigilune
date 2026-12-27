@@ -17,7 +17,7 @@ pub fn reseau() -> Reseau {
 }
 
 pub fn vue() -> Vue {
-    Vue { presente: true, pilotable: true, lisible: true, modele: "de démonstration".into(), version: "1.0".into(), connectee: true, message: String::new() }
+    Vue { presente: true, genre: "demo".into(), pilotable: true, complete: true, lisible: true, modele: "de démonstration".into(), version: "1.0".into(), connectee: true, message: String::new() }
 }
 
 /// Le préfixe 00:00:5E:00:53 est réservé aux exemples : il n'appartient à aucun appareil.

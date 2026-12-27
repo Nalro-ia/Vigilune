@@ -396,11 +396,11 @@ function BlocageAppareil(p: { a: Appareil; etat: Etat; agir: Agir; fermer: () =>
   return p.etat.box.pilotable || p.a.bloque ? <BlocageBox {...p} /> : <BlocageGuide {...p} />;
 }
 
-/** Les autres box ne se commandent pas depuis Sentinelle : on explique comment faire. */
+/** Certaines box ne se commandent pas depuis Sentinelle : on explique comment faire. */
 function BlocageGuide({ a, etat, fermer }: { a: Appareil; etat: Etat; fermer: () => void }) {
   return (
     <Confirmer titre={`Bloquer ${nomAppareil(a)}`} faire={() => Promise.resolve()} fermer={fermer}>
-      <p>Sentinelle ne sait commander que les Bbox. Avec votre box, cela se fait dans sa page de réglages :</p>
+      <p>Sentinelle ne sait pas commander cette box. Cela se fait dans sa page de réglages :</p>
       <ul>
         <li>Ouvrez <code>http://{etat.passerelle}</code> dans un navigateur, ou l'application de votre opérateur.</li>
         <li>Cherchez « Contrôle parental », « Planification Wi-Fi » ou « Filtrage MAC ».</li>
@@ -737,6 +737,14 @@ function LigneEvenement({ e, maintenant }: { e: Evenement; maintenant: number })
   );
 }
 
+/** Les box écrites d'après leur documentation, sans vraie box sous la main. */
+const ESSAI = ["freebox", "livebox"];
+
+function nomBox({ genre, modele }: Etat["box"]) {
+  const marque = { bbox: "Bbox", freebox: "Freebox", livebox: "Livebox", demo: "Box", "": "" }[genre];
+  return modele.toLowerCase().startsWith(marque.toLowerCase()) ? modele || "Box Internet" : `${marque} ${modele}`;
+}
+
 function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
   const { box, ouvertures } = etat;
   const [secret, setSecret] = useState("");
@@ -762,15 +770,15 @@ function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
   const actives = ouvertures.filter((o) => o.active);
   const eteintes = ouvertures.filter((o) => !o.active);
   return (
-    <Partie id="box" titre="Ma box" note={box.pilotable ? `${etat.demo ? "Box" : "Bbox"} ${box.modele}, version ${box.version}. Sentinelle la lit, et n'y change rien sauf quand vous bloquez un appareil.` : `${box.modele || "Box Internet"}. Sentinelle la lit sans rien y changer.`}>
+    <Partie id="box" titre="Ma box" note={box.pilotable ? `${nomBox(box)}${box.version ? `, version ${box.version}` : ""}. Sentinelle la lit, et n'y change rien sauf quand vous bloquez un appareil.` : `${box.modele || "Box Internet"}. Sentinelle la lit sans rien y changer.`}>
       {box.connectee && <MesureWifi etat={etat} agir={agir} />}
       <section>
         <div className="rang">
           <h3>Portes ouvertes à Internet <span className="nombre">{actives.length}</span></h3>
           {ouvertures.some((o) => o.nouveau) && <button onClick={() => agir(ouverturesLues())}>J'ai vérifié</button>}
         </div>
-        {!box.pilotable && <p className="note">Seulement celles que les appareils ont demandées (UPnP). Les règles ajoutées à la main se voient dans la box : <code>http://{etat.passerelle}</code>.</p>}
-        {!box.lisible ? <p className="encart">Votre box ne donne pas cette liste.</p> : actives.length === 0 ? <p className="encart">Aucune. {box.pilotable ? "Personne ne peut entrer depuis Internet par une redirection de la box." : "Aucun appareil n'a ouvert de porte tout seul."}</p>
+        {!box.complete && <p className="note">Seulement celles que les appareils ont demandées (UPnP). {box.pilotable ? "Pour voir aussi les règles ajoutées à la main, connectez Sentinelle à la box ci-dessous." : <>Les règles ajoutées à la main se voient dans la box : <code>http://{etat.passerelle}</code>.</>}</p>}
+        {!box.lisible ? <p className="encart">{box.connectee || !box.complete ? "Votre box ne donne pas cette liste." : "La liste n'a pas pu être lue cette fois."}</p> : actives.length === 0 ? <p className="encart">Aucune. {box.complete ? "Personne ne peut entrer depuis Internet par une redirection de la box." : "Aucun appareil n'a ouvert de porte tout seul."}</p>
           : <ul className="liste">{actives.map((o) => <LigneOuverture key={o.cle} o={o} etat={etat} />)}</ul>}
       </section>
       {eteintes.length > 0 && (
@@ -784,16 +792,18 @@ function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
         <h3>Accès à la box</h3>
         {box.connectee ? (
           <>
-            <p>Connectée. La box signale aussi les appareils en veille, et dit s'ils sont en Wi-Fi ou par câble.</p>
-            <button onClick={() => agir(oublierBox())}>Oublier le mot de passe</button>
+            <p>Connectée. La box signale aussi les appareils en veille{box.genre !== "freebox" && ", et dit s'ils sont en Wi-Fi ou par câble"}.</p>
+            <button onClick={() => agir(oublierBox())}>{box.genre === "freebox" ? "Oublier cet accès" : "Oublier le mot de passe"}</button>
           </>
         ) : (
           <>
-            <p>Avec le mot de passe administrateur, celui de <code>https://mabbox.bytel.fr</code>, Sentinelle voit aussi les appareils en veille et mesure leur Wi-Fi. Il est rangé dans le coffre de Windows et n'est envoyé qu'à votre box.</p>
+            {box.genre === "freebox" ? <p>Aucun mot de passe à donner : cliquez, puis acceptez « Sentinelle » sur l'écran de la Freebox. Sentinelle verra aussi les appareils en veille et toutes les portes ouvertes. Pour bloquer un appareil, il faudra en plus lui donner le droit de modifier les réglages, dans Freebox OS.</p>
+              : <p>Avec le mot de passe administrateur, celui de <code>{box.genre === "livebox" ? `http://${etat.passerelle}` : "https://mabbox.bytel.fr"}</code>, Sentinelle voit aussi les appareils en veille et mesure leur Wi-Fi. Il est rangé dans le coffre de Windows et n'est envoyé qu'à votre box.{box.genre === "livebox" && " Comme sur la page de la Livebox, il circule sans chiffrement dans la maison."}</p>}
+            {ESSAI.includes(box.genre) && <p className="note">Cette box n'a pas encore été essayée en vrai, seulement simulée. Après un blocage, vérifiez que l'appareil n'a plus Internet.</p>}
             {(refus || box.message) && <p className="probleme" role="alert">{refus || box.message}</p>}
             <form className="edition" onSubmit={(e) => { e.preventDefault(); connecter(); }}>
-              <label>Mot de passe administrateur<input type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} /></label>
-              <button className="principal" type="submit" disabled={!secret || attente}>{attente ? "Connexion…" : "Connecter"}</button>
+              {box.genre !== "freebox" && <label>Mot de passe administrateur<input type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} /></label>}
+              <button className="principal" type="submit" disabled={(!secret && box.genre !== "freebox") || attente}>{!attente ? (box.genre === "freebox" ? "Demander l'accès" : "Connecter") : box.genre === "freebox" ? "Acceptez sur l'écran de la Freebox…" : "Connexion…"}</button>
             </form>
           </>
         )}
@@ -909,7 +919,7 @@ function Parametres({ etat, setErreur }: { etat: Etat; setErreur: (e: string) =>
         <h2>Ce que Sentinelle voit</h2>
         <p>Tous les programmes de ce PC, et la présence de chaque appareil branché à la maison. Elle ne voit pas ce que votre TV ou vos téléphones échangent avec Internet.</p>
         <p>Une fois par jour, elle frappe à {etat.portes_testees} portes de chaque appareil pour voir lesquelles s'ouvrent. Elle n'entre pas, n'essaie aucun mot de passe et ne change rien.</p>
-        <p>Elle ne bloque jamais rien toute seule. Un appareil est coupé par la box (Bbox seulement, pour l'instant), un programme par le pare-feu de Windows, toujours après votre confirmation.</p>
+        <p>Elle ne bloque jamais rien toute seule. Un appareil est coupé par la box (Bbox, Freebox ou Livebox), un programme par le pare-feu de Windows, toujours après votre confirmation.</p>
         <p>{etat.listes.nombre > 0 ? `Elle compare les connexions de ce PC à ${etat.listes.nombre.toLocaleString("fr-FR")} réseaux dangereux connus.` : "La liste des réseaux dangereux n'est pas encore téléchargée."} Cette liste vient de <b>Spamhaus DROP</b> et d'<b>abuse.ch</b> ; elle est téléchargée une fois par jour{etat.listes.quand > 0 && `, la dernière ${quand(etat.listes.quand, etat.maintenant)}`}. La comparaison se fait sur ce PC.</p>
         <p>Une connexion de moins de 2 secondes peut lui échapper.</p>
       </section>

@@ -28,7 +28,7 @@ export interface Etat {
   demo: boolean; passerelle: string;
   /** Un réseau pas (encore) surveillé : l'utilisateur doit dire s'il est chez lui. */
   ailleurs: { nom: string; refuse: boolean } | null;
-  box: { presente: boolean; pilotable: boolean; lisible: boolean; modele: string; version: string; connectee: boolean; message: string }; ouvertures: Ouverture[];
+  box: { presente: boolean; genre: "" | "bbox" | "freebox" | "livebox" | "demo"; pilotable: boolean; complete: boolean; lisible: boolean; modele: string; version: string; connectee: boolean; message: string }; ouvertures: Ouverture[];
   niveau: "calme" | "attention" | "critique"; reseau: string; ce_pc: string; maintenant: number;
   dernier_passage: number; dernier_scan: number; scan_en_cours: boolean; fin_apprentissage: number;
   services: Service[]; portes_testees: number; examen_en_cours: string; examens_demandes: string[]; distributeurs: { quand: number; liste: string[] }; listes: { quand: number; nombre: number };

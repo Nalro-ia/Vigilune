@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Sentinelle",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "identifier": "fr.ia.sentinelle",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -27,5 +27,14 @@
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:5210; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
     }
   },
-  "bundle": { "active": true, "targets": ["nsis"], "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"] }
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "publisher": "Nalro-IA",
+    "copyright": "© 2026 Nalro-IA",
+    "shortDescription": "Le gardien du réseau domestique",
+    "licenseFile": "../LICENSE.md",
+    "windows": { "nsis": { "installMode": "currentUser", "languages": ["French"], "installerIcon": "icons/icon.ico", "installerHooks": "installeur.nsh" } }
+  }
 }

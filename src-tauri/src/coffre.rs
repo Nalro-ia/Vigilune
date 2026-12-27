@@ -4,14 +4,19 @@ use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Security::Credentials::*;
 
 /// Les essais ont leur propre case, pour ne jamais toucher au vrai mot de passe.
-const CASE: &str = if cfg!(debug_assertions) { "Sentinelle essai/Bbox" } else { "Sentinelle/Bbox" };
+const CASE: &str = if cfg!(debug_assertions) { "Sentinelle essai" } else { "Sentinelle" };
+
+/// Chaque sorte de box a sa case : le mot de passe de l'une ne part jamais vers une autre.
+fn case(box_: &str) -> Vec<u16> {
+    large(&format!("{CASE}/{box_}"))
+}
 
 fn large(t: &str) -> Vec<u16> {
     t.encode_utf16().chain([0]).collect()
 }
 
-pub fn garder(secret: &str) -> Result<(), String> {
-    let (mut cible, mut compte, mut octets) = (large(CASE), large("administrateur"), secret.as_bytes().to_vec());
+pub fn garder(box_: &str, secret: &str) -> Result<(), String> {
+    let (mut cible, mut compte, mut octets) = (case(box_), large("administrateur"), secret.as_bytes().to_vec());
     let c = CREDENTIALW {
         Type: CRED_TYPE_GENERIC,
         TargetName: PWSTR(cible.as_mut_ptr()),
@@ -24,8 +29,8 @@ pub fn garder(secret: &str) -> Result<(), String> {
     unsafe { CredWriteW(&c, 0) }.map_err(|e| format!("Windows n'a pas pu garder le mot de passe : {}", e.message()))
 }
 
-pub fn lire() -> Option<String> {
-    let cible = large(CASE);
+pub fn lire(box_: &str) -> Option<String> {
+    let cible = case(box_);
     let mut c: *mut CREDENTIALW = std::ptr::null_mut();
     unsafe {
         CredReadW(PCWSTR(cible.as_ptr()), CRED_TYPE_GENERIC, None, &mut c).ok()?;
@@ -36,7 +41,7 @@ pub fn lire() -> Option<String> {
     }
 }
 
-pub fn oublier() {
-    let cible = large(CASE);
+pub fn oublier(box_: &str) {
+    let cible = case(box_);
     let _ = unsafe { CredDeleteW(PCWSTR(cible.as_ptr()), CRED_TYPE_GENERIC, None) };
 }

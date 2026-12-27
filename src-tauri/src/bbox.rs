@@ -12,6 +12,7 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use crate::coffre;
 
 const NOM: &str = "mabbox.bytel.fr";
+const COFFRE: &str = "Bbox";
 /// Le nom de la pause permanente que Sentinelle ajoute à la box. Elle ne touche jamais aux autres.
 const REGLE: &str = "Sentinelle";
 const PAUSE_REFUS: Duration = Duration::from_secs(15 * 60);
@@ -81,8 +82,12 @@ pub struct Ouverture {
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Vue {
     pub presente: bool,
-    /// Une Bbox : Sentinelle sait lire ses appareils et en bloquer. Pour les autres box, elle guide seulement.
+    /// bbox, freebox ou livebox. Vide pour les autres box.
+    pub genre: String,
+    /// Sentinelle sait lire ses appareils et en bloquer. Sinon, elle guide seulement.
     pub pilotable: bool,
+    /// Toutes ses portes ouvertes sont lues, pas seulement celles demandées par UPnP.
+    pub complete: bool,
     /// La box accepte de donner ses portes ouvertes.
     pub lisible: bool,
     pub modele: String,
@@ -112,7 +117,7 @@ pub struct Bbox {
     pub vue: Mutex<Vue>,
 }
 
-fn verrou<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub fn verrou<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -210,7 +215,7 @@ impl Bbox {
     pub fn connecter(&self, secret: &str) -> Result<(), String> {
         match self.entrer(secret) {
             Ok(()) => {
-                coffre::garder(secret)?;
+                coffre::garder(COFFRE, secret)?;
                 let mut v = verrou(&self.vue);
                 v.connectee = true;
                 v.message.clear();
@@ -222,7 +227,7 @@ impl Bbox {
     }
 
     pub fn oublier(&self) {
-        coffre::oublier();
+        coffre::oublier(COFFRE);
         if verrou(&self.cookie).is_some() {
             let _ = self.agent.post(format!("{}/api/v1/logout", self.adresse)).header("Cookie", verrou(&self.cookie).clone().unwrap_or_default()).send_empty();
         }
@@ -239,13 +244,14 @@ impl Bbox {
         let Ok(d) = modele else {
             let mut v = verrou(&self.vue);
             if bbox || v.pilotable {
-                *v = Vue { pilotable: bbox, ..Default::default() };
+                *v = Vue { pilotable: bbox, genre: if bbox { "bbox" } else { "" }.into(), ..Default::default() };
             }
             return None;
         };
         {
             let mut v = verrou(&self.vue);
-            (v.presente, v.pilotable, v.lisible) = (true, true, true);
+            (v.presente, v.pilotable, v.lisible, v.complete) = (true, true, true, true);
+            v.genre = "bbox".into();
             v.modele = texte(&d[0]["device"]["modelname"]);
             v.version = texte(&d[0]["device"]["main"]["version"]);
         }
@@ -274,7 +280,7 @@ impl Bbox {
         match e {
             // Un seul refus suffit : réessayer verrouillerait la box.
             Echec::Refuse => {
-                coffre::oublier();
+                coffre::oublier(COFFRE);
                 "La box n'accepte plus le mot de passe enregistré. Saisissez-le de nouveau.".into()
             }
             Echec::Attendre(m) | Echec::Autre(m) => m,
@@ -287,7 +293,7 @@ impl Bbox {
         if !self.vue().pilotable {
             return None;
         }
-        let secret = coffre::lire()?;
+        let secret = coffre::lire(COFFRE)?;
         let resultat = self.avec_session(&secret, &|| self.lire("hosts")).map(|v| lire_hotes(&v)).map_err(Self::expliquer);
         let mut v = verrou(&self.vue);
         v.connectee = resultat.is_ok();
@@ -296,7 +302,7 @@ impl Bbox {
     }
 
     fn prive(&self, question: &dyn Fn() -> Result<(u16, Value), String>) -> Result<Value, String> {
-        let secret = coffre::lire().ok_or("Connectez d'abord Sentinelle à votre box, dans la partie « Ma box ».")?;
+        let secret = coffre::lire(COFFRE).ok_or("Connectez d'abord Sentinelle à votre box, dans la partie « Ma box ».")?;
         self.avec_session(&secret, question).map_err(Self::expliquer)
     }
 
@@ -520,11 +526,11 @@ fn lire_pauses(general: &Value, plages: &Value, hotes: &Value) -> Option<Pauses>
 }
 
 /// Selon les versions, la box écrit 1, "1" ou true.
-fn vrai(v: &Value) -> bool {
+pub fn vrai(v: &Value) -> bool {
     v.as_bool().unwrap_or_else(|| matches!(texte(v).as_str(), "1" | "true"))
 }
 
-fn texte(v: &Value) -> String {
+pub fn texte(v: &Value) -> String {
     let t = match v {
         Value::String(t) => t.clone(),
         Value::Number(n) => n.to_string(),
@@ -533,7 +539,7 @@ fn texte(v: &Value) -> String {
     t.chars().filter(|c| !c.is_control()).take(80).collect()
 }
 
-fn liste(v: &Value) -> &[Value] {
+pub fn liste(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], |l| l)
 }
 
@@ -593,7 +599,7 @@ fn lire_hotes(v: &Value) -> Vec<Hote> {
         .collect()
 }
 
-fn nombre(v: &Value) -> f64 {
+pub fn nombre(v: &Value) -> f64 {
     v.as_f64().or_else(|| texte(v).trim().parse().ok()).unwrap_or(0.0)
 }
 

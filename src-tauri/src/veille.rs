@@ -377,10 +377,11 @@ pub fn verifier_blocages(c: &Connection, reseau: &str, coupes: &[String]) -> Res
 }
 
 /// Compare les portes ouvertes dans la box avec le relevé précédent.
-pub fn enregistrer_ouvertures(c: &Connection, reseau: &str, vues: &[Ouverture]) -> Result<Vec<Evenement>> {
+pub fn enregistrer_ouvertures(c: &Connection, reseau: &str, vues: &[Ouverture], releve: &str) -> Result<Vec<Evenement>> {
     let mut alertes = Vec::new();
     let avant = base::ouvertures(c, reseau)?;
-    let cle = format!("ouvertures|{reseau}");
+    // Une box tout juste connectée montre d'un coup ses vieilles règles : ce premier relevé n'alerte pas.
+    let cle = format!("ouvertures{releve}|{reseau}");
     let premier = base::reglage(c, &cle)?.is_none();
     base::regler(c, &cle, "1")?;
     c.execute("DELETE FROM ouvertures WHERE reseau = ?1", [reseau])?;
@@ -579,7 +580,7 @@ mod tests {
             cle: format!("{source}|all|30120"), source: source.into(), nom: "FiveM".into(), port: "30120".into(),
             ip: "192.168.1.50".into(), proto: "all".into(), active, nouveau: false,
         };
-        let voir = |v: &[Ouverture]| enregistrer_ouvertures(&c, "test", v).unwrap().len();
+        let voir = |v: &[Ouverture]| enregistrer_ouvertures(&c, "test", v, "").unwrap().len();
         assert_eq!(voir(&[o(false, "regle")]), 0);
         assert_eq!(voir(&[o(true, "regle")]), 1, "une règle rallumée prévient");
         assert_eq!(voir(&[o(true, "regle")]), 0, "une seule fois");

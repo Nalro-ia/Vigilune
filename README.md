@@ -15,48 +15,45 @@
 - **Examen quotidien** : 40 portes risquées testées sur chaque appareil. Elle frappe, elle n'entre pas, et n'essaie aucun mot de passe.
 - **Programmes de ce PC** : lesquels sont joignables, lesquels parlent avec Internet, signature vérifiée, conseil pour chacun.
 - **Pièges connus** : fausse box (ARP spoofing), second distributeur d'adresses (DHCP), contact avec un réseau dangereux connu.
-- **Bloquer et débloquer** : un programme par le pare-feu de Windows ; un appareil par la box (Bbox seulement). Toujours après votre confirmation.
+- **Bloquer et débloquer** : un programme par le pare-feu de Windows ; un appareil par la box (Bbox, Freebox ou Livebox). Toujours après votre confirmation.
 
 | | |
 |---|---|
 | ![Accueil](docs/accueil.png) | ![Fiche d'un appareil](docs/fiche.png) |
 | ![Programmes](docs/programmes.png) | ![Ma box](docs/box.png) |
 
+## Installer
+
+1. Téléchargez **`Sentinelle_2.1.0_x64-setup.exe`** dans la [dernière version](https://github.com/Nalro-ia/Sentinelle/releases/latest).
+2. Windows peut afficher « Windows a protégé votre ordinateur » : l'installeur n'est pas signé par un certificat payant. Cliquez sur **Informations complémentaires**, puis **Exécuter quand même**.
+3. Au premier lancement, répondez à « Êtes-vous chez vous ? ». La première journée est un apprentissage : les appareils trouvés sont ajoutés sans alerte.
+
+Windows 10 ou 11 (64 bits), sans droits d'administrateur. Pour voir une maison inventée, sans rien chercher sur votre réseau, lancez `sentinelle.exe --demo`.
+
+Avant de désinstaller, débloquez ce que vous aviez bloqué : les blocages sont dans la box et dans le pare-feu de Windows, ils resteraient en place.
+
 ## Avec quelle box ?
 
-| | Bbox (Bouygues) | Autres box |
-|---|---|---|
-| Appareils, alertes, examen, programmes | oui | oui |
-| Portes ouvertes à Internet | toutes | celles demandées par UPnP, si la box l'accepte |
-| Appareils en veille, qualité du Wi-Fi | oui, avec le mot de passe de la box | non |
-| Bloquer un appareil | en un clic | Sentinelle explique comment faire dans la box |
+| | Bbox | Freebox | Livebox 4 et plus | Autres box (SFR…) |
+|---|---|---|---|---|
+| Appareils, alertes, examen, programmes | oui | oui | oui | oui |
+| Portes ouvertes à Internet | toutes | toutes | toutes | celles demandées par UPnP |
+| Appareils en veille | oui | oui | oui | non |
+| Qualité du Wi-Fi | oui | non | oui | non |
+| Bloquer un appareil | oui | oui | oui | Sentinelle explique comment faire |
+| Accès à donner | mot de passe de la box | à accepter sur l'écran de la Freebox | mot de passe de la box | aucun |
+| **Essayé sur une vraie box** | **oui** (F@st5688b) | **non**, box simulée | **non**, box simulée | **non** |
 
-Testé en vrai sur une seule box, la Bbox F@st5688b. Le mode « autres box » a été essayé sur cette même box et sur une box simulée. Une Freebox, une Livebox ou une box SFR à tester ? Vos retours sont bienvenus dans les *issues* : ne publiez ni nom, ni adresse MAC, ni mot de passe.
+Freebox et Livebox sont écrites d'après la [documentation de Free](https://dev.freebox.fr/sdk/os/) et les projets libres [LiveboxMonitor](https://github.com/p-dor/LiveboxMonitor), [livebox](https://github.com/maelvls/livebox) et [sysbus](https://github.com/rene-d/sysbus). Sentinelle n'annonce un blocage qu'après l'avoir relu dans la box ; sinon, elle remet tout en place et le dit. Pour les box SFR, aucune façon fiable de bloquer un appareil n'a été trouvée.
+
+Vous avez une de ces box ? Dites dans les *issues* ce qui marche ou non : ne publiez ni nom, ni adresse MAC, ni mot de passe.
 
 ## Vie privée
 
 - Tout reste sur votre PC, dans `%LOCALAPPDATA%\Sentinelle`. Aucun compte, aucune statistique envoyée.
 - Seul accès à Internet : le téléchargement quotidien des listes [Spamhaus DROP](https://www.spamhaus.org/drop/) et [Feodo Tracker](https://feodotracker.abuse.ch/). La comparaison se fait sur votre PC.
-- Le mot de passe de la box est rangé dans le Gestionnaire d'identification de Windows et ne part que vers elle.
+- L'accès à la box est rangé dans le Gestionnaire d'identification de Windows et ne part que vers elle. La connexion est chiffrée avec une Bbox ou une Freebox ; la Livebox, elle, reçoit son mot de passe sans chiffrement, comme sur sa propre page.
 - Sur un réseau inconnu, elle demande d'abord « Êtes-vous chez vous ? ». N'examinez que votre propre réseau.
-
-## Essayer
-
-Il n'y a pas encore d'installeur : il faut la construire. Il vous faut Windows 10 ou 11, [Node.js](https://nodejs.org), [Rust](https://rustup.rs) et les [outils C++ de Visual Studio](https://v2.tauri.app/start/prerequisites/).
-
-```powershell
-npm install
-npx tauri build --no-bundle
-.\src-tauri\target\release\sentinelle.exe
-```
-
-Pour voir une maison inventée, sans rien chercher sur votre réseau :
-
-```powershell
-.\src-tauri\target\release\sentinelle.exe --demo
-```
-
-La première journée est un apprentissage : les appareils trouvés sont ajoutés sans alerte.
 
 ## Limites
 
@@ -72,6 +69,8 @@ La première journée est un apprentissage : les appareils trouvés sont ajouté
 Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLite.
 
 - Développement : `npm run app`
+- Il faut [Node.js](https://nodejs.org), [Rust](https://rustup.rs) et les [outils C++ de Visual Studio](https://v2.tauri.app/start/prerequisites/), puis `npm install`.
+- Installeur : `npm run installeur`. Il refuse un programme qui contiendrait un chemin du PC.
 - Tests : `cargo test` dans `src-tauri`. Avec `-- --ignored`, ils lisent le vrai PC et le vrai réseau.
 - Autre dossier de données : variable `SENTINELLE_DATA`.
 - Marques des appareils : `npm update oui-data`, puis `node outils/constructeurs.mjs`.
@@ -81,10 +80,12 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 | `appareils.rs`, `presentation.rs` | trouver les appareils (ARP) et leur demander leur nom (UPnP, mDNS) |
 | `examen.rs`, `distributeur.rs`, `listes.rs` | portes risquées, DHCP, réseaux dangereux |
 | `systeme.rs`, `veille.rs`, `connaissances.rs` | programmes du PC, règles d'alerte, explications |
-| `bbox.rs`, `igd.rs`, `parefeu.rs` | la Bbox, les autres box, le pare-feu de Windows |
+| `boitier.rs` | reconnaît la box et lui parle, quelle que soit sa marque |
+| `bbox.rs`, `freebox.rs`, `livebox.rs`, `igd.rs` | la Bbox, la Freebox, la Livebox, les autres (UPnP) |
+| `parefeu.rs` | le pare-feu de Windows |
 | `demo.rs` | la maison inventée |
 
-Pour ajouter une box, `bbox.rs` sert de modèle : lire, prévoir, bloquer, relire pour confirmer, et tout remettre en place.
+Pour ajouter une box, `freebox.rs` sert de modèle : lire, prévoir, bloquer, relire pour confirmer, et tout remettre en place.
 
 ## Licence
 
