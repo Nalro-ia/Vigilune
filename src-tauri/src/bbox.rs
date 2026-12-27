@@ -13,8 +13,14 @@ use crate::coffre;
 
 const NOM: &str = "mabbox.bytel.fr";
 const COFFRE: &str = "Bbox";
-/// Le nom de la pause permanente que Sentinelle ajoute à la box. Elle ne touche jamais aux autres.
-const REGLE: &str = "Sentinelle";
+/// Le nom de la pause permanente que Vigilune ajoute à la box. Elle ne touche jamais aux autres.
+const REGLE: &str = "Vigilune";
+/// Le premier nom du programme : ses blocages restent reconnus, et se retirent.
+const ANCIENNE_REGLE: &str = "Sentinelle";
+
+fn a_nous(nom: &str) -> bool {
+    nom == REGLE || nom == ANCIENNE_REGLE
+}
 const PAUSE_REFUS: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,7 +55,7 @@ struct Pauses {
 
 impl Pauses {
     fn bloque(&self) -> bool {
-        self.actives && self.regles.iter().any(|r| r.1 == REGLE && r.2)
+        self.actives && self.regles.iter().any(|r| a_nous(&r.1) && r.2)
     }
 }
 
@@ -84,7 +90,7 @@ pub struct Vue {
     pub presente: bool,
     /// bbox, freebox ou livebox. Vide pour les autres box.
     pub genre: String,
-    /// Sentinelle sait lire ses appareils et en bloquer. Sinon, elle guide seulement.
+    /// Vigilune sait lire ses appareils et en bloquer. Sinon, elle guide seulement.
     pub pilotable: bool,
     /// Toutes ses portes ouvertes sont lues, pas seulement celles demandées par UPnP.
     pub complete: bool,
@@ -124,7 +130,7 @@ pub fn verrou<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl Bbox {
     pub fn new() -> Bbox {
         // Une fausse box sert aux essais, jamais dans la version livrée.
-        let essai = if cfg!(debug_assertions) { std::env::var("SENTINELLE_BOX").ok() } else { None };
+        let essai = if cfg!(debug_assertions) { std::env::var("VIGILUNE_BOX").ok() } else { None };
         let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
         let agent = |patience: u64, gardees: usize| -> ureq::Agent {
             ureq::Agent::config_builder()
@@ -302,7 +308,7 @@ impl Bbox {
     }
 
     fn prive(&self, question: &dyn Fn() -> Result<(u16, Value), String>) -> Result<Value, String> {
-        let secret = coffre::lire(COFFRE).ok_or("Connectez d'abord Sentinelle à votre box, dans la partie « Ma box ».")?;
+        let secret = coffre::lire(COFFRE).ok_or("Connectez d'abord Vigilune à votre box, dans la partie « Ma box ».")?;
         self.avec_session(&secret, question).map_err(Self::expliquer)
     }
 
@@ -394,10 +400,10 @@ impl Bbox {
     }
 
     fn retirer_regle(&self, p: &Pauses) -> Result<(), String> {
-        p.regles.iter().filter(|r| r.1 == REGLE).try_for_each(|r| self.ecrire("DELETE", &format!("parentalcontrol/scheduler/rule/{}", r.0), &[]))
+        p.regles.iter().filter(|r| a_nous(&r.1)).try_for_each(|r| self.ecrire("DELETE", &format!("parentalcontrol/scheduler/rule/{}", r.0), &[]))
     }
 
-    /// Les appareils que la pause de Sentinelle coupe en ce moment, d'après la box.
+    /// Les appareils que la pause de Vigilune coupe en ce moment, d'après la box.
     pub fn coupes(&self) -> Option<Vec<String>> {
         let _seul = verrou(&self.changement);
         self.pauses().ok().map(|p| if p.bloque() { p.inscrits } else { Vec::new() })
@@ -491,19 +497,19 @@ impl Bbox {
             self.ecrire("PUT", "parentalcontrol", &[("defaultpolicy", if a.nouveaux_inscrits { "Forbidden" } else { "Accept" })])?;
         }
         // Sans la règle, plus personne n'est coupé : le reste n'est que du rangement.
-        if self.pauses()?.regles.iter().any(|r| r.1 == REGLE) {
-            return Err("La box a gardé la pause de Sentinelle.".into());
+        if self.pauses()?.regles.iter().any(|r| a_nous(&r.1)) {
+            return Err("La box a gardé la pause de Vigilune.".into());
         }
         Ok(())
     }
 }
 
-/// Refuse si la famille se sert déjà des pauses : la règle de Sentinelle couperait aussi ces appareils-là.
+/// Refuse si la famille se sert déjà des pauses : la règle de Vigilune couperait aussi ces appareils-là.
 fn prevoir(p: &Pauses) -> Result<Option<Avant>, String> {
     if p.bloque() {
         return Ok(None);
     }
-    if let Some(r) = p.regles.iter().find(|r| r.1 != REGLE && r.2) {
+    if let Some(r) = p.regles.iter().find(|r| !a_nous(&r.1) && r.2) {
         return Err(format!("Votre box a déjà une pause Internet en service, « {} ». Un blocage couperait aussi les appareils qui y sont inscrits. Désactivez-la d'abord dans le panneau de la box.", r.1));
     }
     Ok(Some(Avant { actives: p.actives, nouveaux_inscrits: p.nouveaux_inscrits, inscrits: p.inscrits.clone() }))
@@ -681,9 +687,10 @@ mod tests {
         assert_eq!(prevoir(&p), Ok(Some(Avant { actives: false, nouveaux_inscrits: true, inscrits: vec!["AA:BB:CC:00:00:01".into()] })));
         let soir = json!({"id":3,"name":"Soir des enfants","enable":1});
         assert!(prevoir(&lire_pauses(&general, &plages(0, json!([soir])), &hotes).unwrap()).is_err(), "la pause de la famille serait réveillée");
-        let p = lire_pauses(&general, &plages(1, json!([{"id":"4","name":"Sentinelle","enable":"1"}])), &hotes).unwrap();
+        let p = lire_pauses(&general, &plages(1, json!([{"id":"4","name":"Vigilune","enable":"1"}])), &hotes).unwrap();
         assert!(p.bloque() && prevoir(&p) == Ok(None));
-        assert!(!lire_pauses(&general, &plages(0, json!([{"id":4,"name":"Sentinelle","enable":1}])), &hotes).unwrap().bloque(), "pauses coupées en bloc");
+        assert!(lire_pauses(&general, &plages(1, json!([{"id":"4","name":"Sentinelle","enable":"1"}])), &hotes).unwrap().bloque(), "un blocage posé sous l'ancien nom compte toujours");
+        assert!(!lire_pauses(&general, &plages(0, json!([{"id":4,"name":"Vigilune","enable":1}])), &hotes).unwrap().bloque(), "pauses coupées en bloc");
         assert!(lire_pauses(&general, &json!([]), &hotes).is_none() && lire_pauses(&general, &plages(1, json!([])), &Value::Null).is_none());
     }
 

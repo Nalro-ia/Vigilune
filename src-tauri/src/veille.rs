@@ -49,7 +49,7 @@ pub fn dossier_risque(chemin: &str) -> bool {
         .any(|d| c.contains(d))
 }
 
-fn est_sentinelle(chemin: &str) -> bool {
+fn est_vigilune(chemin: &str) -> bool {
     static MOI: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     MOI.get_or_init(|| std::env::current_exe().map(|c| c.display().to_string()).unwrap_or_default()).eq_ignore_ascii_case(chemin)
 }
@@ -62,8 +62,8 @@ pub fn evaluer(o: &Observation) -> (&'static str, String) {
     let interprete = INTERPRETES.contains(&fichier.as_str());
     let windows = signe && o.signature.editeur.starts_with("Microsoft Windows");
 
-    if est_sentinelle(&o.chemin) {
-        return ("info", "Sentinelle elle-même : la page qui sert à reconnaître vos téléphones, ouverte seulement quand vous la demandez.".into());
+    if est_vigilune(&o.chemin) {
+        return ("info", "Vigilune elle-même : la page qui sert à reconnaître vos téléphones, ouverte seulement quand vous la demandez.".into());
     }
     if o.signature.etat != "illisible" && connaissances::deguise_en_windows(&o.programme, &o.signature.editeur) {
         return ("critique", "Il porte le nom d'un composant de Windows, mais Microsoft ne l'a pas signé : déguisement classique d'un virus.".into());
@@ -236,7 +236,7 @@ pub fn enregistrer_portes(c: &Connection, vues: &[Observation], services: &HashM
     }
     if premier {
         base::regler(c, "base_portes", &quand.to_string())?;
-        base::noter(c, "info", "sentinelle", "Première veille", &format!("{} portes et programmes relevés comme point de départ.", vues.len()))?;
+        base::noter(c, "info", "vigilune", "Première veille", &format!("{} portes et programmes relevés comme point de départ.", vues.len()))?;
     }
     Ok(alertes)
 }
@@ -370,7 +370,7 @@ pub fn verifier_blocages(c: &Connection, reseau: &str, coupes: &[String]) -> Res
         alertes.push(if coupe {
             base::noter(c, "attention", "appareil", &format!("{nom} est bloqué"), "La box lui coupe Internet. Pour le lui rendre, ouvrez sa fiche et cliquez sur « Débloquer ».")?
         } else {
-            base::noter(c, "attention", "appareil", &format!("{nom} n'est plus bloqué"), "Le blocage a été retiré dans la box, sans passer par Sentinelle. Vous pouvez le remettre depuis sa fiche.")?
+            base::noter(c, "attention", "appareil", &format!("{nom} n'est plus bloqué"), "Le blocage a été retiré dans la box, sans passer par Vigilune. Vous pouvez le remettre depuis sa fiche.")?
         });
     }
     Ok(alertes)

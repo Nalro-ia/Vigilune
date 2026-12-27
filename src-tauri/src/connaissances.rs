@@ -18,7 +18,7 @@ const fn f(noms: &'static [&'static str], preuves: &'static [&'static str], quoi
 }
 
 const FICHES: &[Fiche] = &[
-    f(&["cargo", "rustc", "rustup"], &["\\.rustup\\", "\\.cargo\\"], "Outil qui fabrique des programmes écrits en Rust, comme Sentinelle ou vos applications Tauri. Il télécharge des briques de code sur Internet.", "Normal quand vous ou Claude Code fabriquez une application. Vous pouvez l'accepter."),
+    f(&["cargo", "rustc", "rustup"], &["\\.rustup\\", "\\.cargo\\"], "Outil qui fabrique des programmes écrits en Rust, comme Vigilune ou vos applications Tauri. Il télécharge des briques de code sur Internet.", "Normal quand vous ou Claude Code fabriquez une application. Vous pouvez l'accepter."),
     f(&["LMS"], &["Intel"], "Service Intel de gestion à distance, prévu pour les ordinateurs d'entreprise. Installé avec les pilotes de la carte mère.", "Inutile à la maison, et une faille sérieuse l'a déjà touché (2017). Ne désinstallez rien : arrêtez et désactivez seulement le service « LMS » dans l'outil Services de Windows, ou bloquez-le ici."),
     f(&["jhi_service"], &["Intel"], "Service de sécurité Intel, installé avec les pilotes de la carte mère.", "Normal. Vous pouvez l'accepter."),
     f(&["QuantumServer", "QuantumENGINE"], &["HARMAN"], "Logiciel de votre casque JBL Quantum (réglage du son et des lumières).", "Normal si vous avez un casque JBL. Sinon, désinstallez JBL QuantumENGINE."),
@@ -83,7 +83,7 @@ pub fn expliquer(p: &Porte) -> (String, String) {
         (false, false) => format!("Se décrit comme « {} », de {}.", p.description, p.editeur),
         (false, true) => format!("Se décrit comme « {} », sans que personne ne le garantisse.", p.description),
         (true, false) => format!("Un programme de {}.", p.editeur),
-        (true, true) => "Un programme que Sentinelle ne connaît pas, et qui ne dit pas qui l'a fait.".into(),
+        (true, true) => "Un programme que Vigilune ne connaît pas, et qui ne dit pas qui l'a fait.".into(),
     };
     let conseil = if p.signature == "valide" {
         "Son auteur est vérifié. Acceptez-le si vous avez installé ce logiciel."

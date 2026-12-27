@@ -1,4 +1,4 @@
-//! Mémoire de Sentinelle : une base SQLite, lisible aussi par un autre programme.
+//! Mémoire de Vigilune : une base SQLite, lisible aussi par un autre programme.
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -10,6 +10,23 @@ use crate::bbox::Ouverture;
 
 pub fn maintenant() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Le programme s'appelait Sentinelle : la première fois, il reprend une copie de l'historique. L'ancien dossier reste intact.
+pub fn reprendre(ancien: &Path, dossier: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (de, vers) = (ancien.join("sentinelle.db"), dossier.join("vigilune.db"));
+    if vers.exists() || !de.exists() {
+        return Ok(());
+    }
+    // Copie faite par SQLite, donc complète même si l'ancien programme tourne, et mise en place d'un seul coup.
+    let provisoire = dossier.join("reprise.db");
+    let _ = std::fs::remove_file(&provisoire);
+    let c = Connection::open(&de)?;
+    c.busy_timeout(std::time::Duration::from_secs(5))?;
+    c.execute("VACUUM INTO ?1", [provisoire.display().to_string()])?;
+    let _ = std::fs::copy(ancien.join("fenetre.json"), dossier.join("fenetre.json"));
+    std::fs::rename(&provisoire, &vers)?;
+    Ok(())
 }
 
 pub fn ouvrir(fichier: &Path) -> Result<Connection> {
@@ -150,7 +167,7 @@ pub fn nommer(c: &Connection, reseau: &str, mac: &str, nom: &str, genre: &str, s
             "surveille" => "surveillé, chaque retour sera signalé",
             _ => "remis à identifier",
         };
-        noter(c, "info", "appareil", &format!("{} : {quoi}", if nom.is_empty() { mac } else { &nom }), "Décision prise dans Sentinelle.")?;
+        noter(c, "info", "appareil", &format!("{} : {quoi}", if nom.is_empty() { mac } else { &nom }), "Décision prise dans Vigilune.")?;
     }
     Ok(())
 }
@@ -280,4 +297,31 @@ pub fn evenements(c: &Connection, nombre: u32) -> Result<Vec<Evenement>> {
             Ok(Evenement { id: l.get(0)?, quand: l.get(1)?, niveau: l.get(2)?, categorie: l.get(3)?, titre: l.get(4)?, detail: l.get(5)? })
         })?
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn historique_repris_une_seule_fois() {
+        let racine = std::env::temp_dir().join(format!("vigilune-reprise-{}", std::process::id()));
+        let (ancien, nouveau) = (racine.join("Sentinelle"), racine.join("Vigilune"));
+        std::fs::create_dir_all(&ancien).unwrap();
+        std::fs::create_dir_all(&nouveau).unwrap();
+        reprendre(&ancien, &nouveau).unwrap();
+        assert!(!nouveau.join("vigilune.db").exists(), "rien à reprendre");
+        // L'ancien programme tourne encore : sa base reste ouverte pendant la copie.
+        let avant = ouvrir(&ancien.join("sentinelle.db")).unwrap();
+        noter(&avant, "info", "appareil", "Montre : bloqué", "").unwrap();
+        reprendre(&ancien, &nouveau).unwrap();
+        let apres = ouvrir(&nouveau.join("vigilune.db")).unwrap();
+        assert_eq!(evenements(&apres, 10).unwrap().len(), 1);
+        noter(&apres, "info", "appareil", "Montre : débloqué", "").unwrap();
+        reprendre(&ancien, &nouveau).unwrap();
+        assert_eq!(evenements(&apres, 10).unwrap().len(), 2, "la nouvelle base n'est jamais écrasée");
+        assert_eq!(evenements(&avant, 10).unwrap().len(), 1, "l'ancienne reste intacte");
+        drop((avant, apres));
+        let _ = std::fs::remove_dir_all(racine);
+    }
 }

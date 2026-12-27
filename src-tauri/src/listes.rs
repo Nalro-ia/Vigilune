@@ -184,7 +184,7 @@ mod tests {
     #[test]
     #[ignore = "télécharge les vraies listes"]
     fn vraies_listes() {
-        let d = std::env::temp_dir().join(format!("sentinelle-listes-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("vigilune-listes-{}", std::process::id()));
         assert!(actualiser(&d));
         let l = Listes::charger(&d);
         println!("{} adresses ou réseaux", l.nombre);

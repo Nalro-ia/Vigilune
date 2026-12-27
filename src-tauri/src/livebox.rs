@@ -102,7 +102,7 @@ impl Livebox {
 
     /// La réponse entière. Une session finie est rouverte une seule fois.
     fn demander(&self, service: &str, methode: &str, parametres: Value) -> Result<Value, String> {
-        let secret = coffre::lire(COFFRE).ok_or("Connectez d'abord Sentinelle à votre box, dans la partie « Ma box ».")?;
+        let secret = coffre::lire(COFFRE).ok_or("Connectez d'abord Vigilune à votre box, dans la partie « Ma box ».")?;
         let entrer = || {
             self.entrer(&secret).map_err(|e| match e {
                 // Un seul refus suffit : réessayer verrouillerait la box.
@@ -322,7 +322,7 @@ mod tests {
     #[test]
     fn planning_de_la_famille() {
         assert!(coupe(&json!({"override":"Disable","value":"Disable"})));
-        assert!(!coupe(&json!({"override":"","value":"Disable"})), "l'heure du coucher n'est pas un blocage de Sentinelle");
+        assert!(!coupe(&json!({"override":"","value":"Disable"})), "l'heure du coucher n'est pas un blocage de Vigilune");
         assert!(!coupe(&json!({"override":"Enable","value":"Enable"})));
     }
 }

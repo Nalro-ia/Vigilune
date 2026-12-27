@@ -1,5 +1,5 @@
 //! Bloquer un programme avec le pare-feu de Windows. Windows demande l'accord de l'utilisateur à chaque fois :
-//! une seconde Sentinelle, lancée juste pour cela avec les droits d'administrateur, pose ou retire la règle puis se ferme.
+//! une seconde Vigilune, lancée juste pour cela avec les droits d'administrateur, pose ou retire la règle puis se ferme.
 
 use std::collections::HashSet;
 use std::os::windows::process::CommandExt;
@@ -13,8 +13,10 @@ use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject,
 use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
 use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
-/// Le nom de nos règles : Sentinelle ne retire jamais celles des autres.
-const NOM: &str = "Sentinelle blocage";
+/// Le nom de nos règles : Vigilune ne retire jamais celles des autres.
+const NOM: &str = "Vigilune blocage";
+/// Le premier nom du programme : ses règles restent reconnues, et se retirent.
+const ANCIEN_NOM: &str = "Sentinelle blocage";
 pub const OPTION: &str = "--pare-feu";
 const SANS_FENETRE: u32 = 0x0800_0000;
 
@@ -22,7 +24,7 @@ fn large(t: &str) -> Vec<u16> {
     t.encode_utf16().chain([0]).collect()
 }
 
-/// Couper un morceau de Windows ou Sentinelle elle-même casserait le PC ou la protection.
+/// Couper un morceau de Windows ou Vigilune elle-même casserait le PC ou la protection.
 pub fn refuser(chemin: &str) -> Option<&'static str> {
     let c = chemin.to_lowercase();
     let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()).to_lowercase();
@@ -32,16 +34,16 @@ pub fn refuser(chemin: &str) -> Option<&'static str> {
     } else if c.starts_with(&format!("{windows}\\")) {
         Some("Ce programme fait partie de Windows : le bloquer pourrait couper Internet à tout le PC.")
     } else if c == moi {
-        Some("C'est Sentinelle elle-même.")
+        Some("C'est Vigilune elle-même.")
     } else {
         None
     }
 }
 
-/// Le programme visé par une règle de Sentinelle, telle que Windows la range dans son registre.
+/// Le programme visé par une règle de Vigilune, telle que Windows la range dans son registre.
 fn lire_regle(regle: &str) -> Option<(String, bool)> {
     let champ = |nom: &str| regle.split('|').find_map(|c| c.strip_prefix(nom));
-    (champ("Name=")? == NOM && champ("Action=")? == "Block" && champ("Active=")? == "TRUE").then_some(())?;
+    ([NOM, ANCIEN_NOM].contains(&champ("Name=")?) && champ("Action=")? == "Block" && champ("Active=")? == "TRUE").then_some(())?;
     Some((champ("App=")?.to_lowercase(), champ("Dir=")? == "In"))
 }
 
@@ -122,7 +124,7 @@ pub fn demander(chemin: &str, bloquer: bool) -> Result<(), String> {
     }
 }
 
-/// Le travail de la Sentinelle lancée avec les droits d'administrateur. Renvoie le code de fin.
+/// Le travail de la Vigilune lancée avec les droits d'administrateur. Renvoie le code de fin.
 pub fn executer(arguments: &[String]) -> i32 {
     let [action, chemin] = arguments else { return 2 };
     let bloquer = action == "bloquer";
@@ -134,7 +136,9 @@ pub fn executer(arguments: &[String]) -> i32 {
         Command::new(&netsh).args(["advfirewall", "firewall"]).args(suite).creation_flags(SANS_FENETRE).output().is_ok_and(|r| r.status.success())
     };
     let (nom, programme) = (format!("name={NOM}"), format!("program={chemin}"));
-    let retire = lancer(&["delete".into(), "rule".into(), nom.clone(), programme.clone()]);
+    // « | » et non « || » : les deux noms sont toujours retirés.
+    let retire = lancer(&["delete".into(), "rule".into(), nom.clone(), programme.clone()])
+        | lancer(&["delete".into(), "rule".into(), format!("name={ANCIEN_NOM}"), programme.clone()]);
     let fait = if bloquer {
         ["in", "out"].iter().all(|sens| {
             lancer(&["add".into(), "rule".into(), nom.clone(), format!("dir={sens}"), "action=block".into(), programme.clone(), "enable=yes".into(), "profile=any".into()])
@@ -150,10 +154,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn regles_de_sentinelle_seulement() {
+    fn regles_de_vigilune_seulement() {
         let regle = |nom: &str, action: &str, sens: &str| format!(r"v2.10|Action={action}|Active=TRUE|Dir={sens}|App=C:\Jeux\X.exe|Name={nom}|");
         assert_eq!(lire_regle(&regle(NOM, "Block", "In")), Some((r"c:\jeux\x.exe".into(), true)));
         assert_eq!(lire_regle(&regle(NOM, "Block", "Out")), Some((r"c:\jeux\x.exe".into(), false)));
+        assert_eq!(lire_regle(&regle(ANCIEN_NOM, "Block", "In")), Some((r"c:\jeux\x.exe".into(), true)));
         assert_eq!(lire_regle(&regle("Fortnite", "Block", "In")), None);
         assert_eq!(lire_regle(&regle(NOM, "Allow", "In")), None);
         let _ = bloques();

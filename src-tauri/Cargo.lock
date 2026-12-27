@@ -2973,25 +2973,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sentinelle"
-version = "2.1.0"
-dependencies = [
- "getrandom 0.2.17",
- "qrcode",
- "rusqlite",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-notification",
- "tauri-plugin-single-instance",
- "tauri-plugin-window-state",
- "ureq",
- "windows 0.61.3",
-]
-
-[[package]]
 name = "serde"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4126,6 +4107,25 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vigilune"
+version = "2.2.0"
+dependencies = [
+ "getrandom 0.2.17",
+ "qrcode",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-notification",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-window-state",
+ "ureq",
+ "windows 0.61.3",
+]
 
 [[package]]
 name = "vswhom"

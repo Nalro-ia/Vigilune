@@ -39,7 +39,7 @@ impl Boitier {
     pub fn new() -> Boitier {
         // « freebox=http://127.0.0.1:5400 » : une fausse box pour les essais, jamais dans la version livrée.
         let essai = |nom: &str| {
-            let v = if cfg!(debug_assertions) { std::env::var("SENTINELLE_AUTRE").ok() } else { None };
+            let v = if cfg!(debug_assertions) { std::env::var("VIGILUNE_AUTRE").ok() } else { None };
             v.and_then(|v| v.strip_prefix(&format!("{nom}=")).map(String::from))
         };
         Boitier { bbox: Bbox::new(), freebox: Freebox::new(essai("freebox")), livebox: Livebox::new(essai("livebox")), igd: igd::Lecteur::default(), reconnue: Mutex::new(None) }
@@ -135,7 +135,7 @@ impl Boitier {
             "bbox" => return self.bbox.connecter(secret),
             "freebox" => self.freebox.connecter()?,
             "livebox" => self.livebox.connecter(secret)?,
-            _ => return Err("Sentinelle ne sait pas se connecter à cette box.".into()),
+            _ => return Err("Vigilune ne sait pas se connecter à cette box.".into()),
         }
         let mut v = verrou(&self.bbox.vue);
         v.connectee = true;
@@ -168,7 +168,7 @@ impl Boitier {
             },
             "freebox" => self.freebox.prevoir(mac).map(|_| Prevision::default()),
             "livebox" => Ok(Prevision { autres: 0, avant: self.livebox.prevoir(mac)?.map(|a| a.to_string()) }),
-            _ => Err("Sentinelle ne sait pas bloquer un appareil avec cette box.".into()),
+            _ => Err("Vigilune ne sait pas bloquer un appareil avec cette box.".into()),
         }
     }
 
@@ -177,7 +177,7 @@ impl Boitier {
             "bbox" => self.bbox.bloquer(mac, avant.and_then(|a| serde_json::from_str::<Avant>(a).ok()).as_ref()),
             "freebox" => self.freebox.bloquer(mac),
             "livebox" => self.livebox.bloquer(mac, &lire_avant(avant)),
-            _ => Err("Sentinelle ne sait pas bloquer un appareil avec cette box.".into()),
+            _ => Err("Vigilune ne sait pas bloquer un appareil avec cette box.".into()),
         }
     }
 
@@ -187,7 +187,7 @@ impl Boitier {
             "bbox" => self.bbox.debloquer(mac, dernier.then(|| avant.and_then(|a| serde_json::from_str::<Avant>(a).ok()).unwrap_or_default()).as_ref()),
             "freebox" => self.freebox.debloquer(mac),
             "livebox" => self.livebox.debloquer(mac, &lire_avant(avant)),
-            _ => Err("Sentinelle ne sait pas commander cette box.".into()),
+            _ => Err("Vigilune ne sait pas commander cette box.".into()),
         }
     }
 }

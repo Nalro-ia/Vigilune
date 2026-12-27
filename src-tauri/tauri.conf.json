@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Sentinelle",
-  "version": "2.1.0",
-  "identifier": "fr.ia.sentinelle",
+  "productName": "Vigilune",
+  "version": "2.2.0",
+  "identifier": "fr.ia.vigilune",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:5210",
@@ -14,7 +14,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "Sentinelle",
+        "title": "Vigilune",
         "visible": false,
         "width": 1180,
         "height": 780,

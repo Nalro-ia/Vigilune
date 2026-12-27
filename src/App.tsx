@@ -39,7 +39,7 @@ export default function App() {
     action.then(charger, (e) => setErreur(String(e)));
   };
 
-  if (!etat) return <main className="attente">{erreur || "Sentinelle démarre…"}</main>;
+  if (!etat) return <main className="attente">{erreur || "Vigilune démarre…"}</main>;
 
   const aVoir = portesAVoir(etat);
   const portesBox = etat.ouvertures.filter((o) => o.nouveau).length;
@@ -55,7 +55,7 @@ export default function App() {
       <nav aria-label="Pages">
         <div className={`marque ${etat.niveau}`}>
           <Bouclier />
-          <span>Sentinelle</span>
+          <span>Vigilune</span>
         </div>
         <button className={page === "reseau" ? "actif" : ""} aria-current={page === "reseau" ? "page" : undefined} onClick={() => aller("haut")}>Réseau</button>
         <button className="partie-lien" onClick={() => aller("programmes")}>Programmes{aVoir.some(enAlerte) && <span className="pastille">{aVoir.filter(enAlerte).length}</span>}</button>
@@ -95,7 +95,7 @@ function Foyer({ nom, refuse, agir }: { nom: string; refuse: boolean; agir: Agir
       <div>
         <h2>{refuse ? "Ce réseau n'est pas surveillé" : "Êtes-vous chez vous ?"}</h2>
         <p>{refuse ? `Vous avez dit que ${reseau} n'est pas le vôtre. Les programmes de ce PC restent surveillés.`
-          : `Ce PC est relié à ${reseau}. Si c'est votre réseau, Sentinelle va y chercher les appareils et examiner leurs portes. Au travail ou à l'hôtel, répondez non.`}</p>
+          : `Ce PC est relié à ${reseau}. Si c'est votre réseau, Vigilune va y chercher les appareils et examiner leurs portes. Au travail ou à l'hôtel, répondez non.`}</p>
       </div>
       <div className="actions">
         {!refuse && <button onClick={() => agir(definirFoyer(false))}>Non</button>}
@@ -296,7 +296,7 @@ function Reseau({ etat, aVoir, agir, programmes }: { etat: Etat; aVoir: Porte[][
       <p className="note recherche">
         {etat.reseau ? (etat.dernier_scan ? `Dernière recherche ${quand(etat.dernier_scan, etat.maintenant)}, puis chaque minute.` : "Première recherche complète en cours, environ 30 secondes.") : etat.ailleurs ? "" : "Aucun réseau domestique trouvé sur ce PC."}
         {apprend && ` Première journée : les appareils découverts jusqu'au ${quand(etat.fin_apprentissage, etat.fin_apprentissage + 9e4)} sont ajoutés sans alerte. Ensuite, chaque nouvel arrivant vous sera signalé.`}
-        {distributeurs.quand > 0 && (seule ? " Seule votre box distribue les adresses : c'est normal." : distributeurs.liste.length === 0 ? " Personne n'a répondu à la question « qui distribue les adresses ? » ; Sentinelle la repose toutes les cinq minutes." : ` Adresses distribuées par ${distributeurs.liste.join(" et ")}.`)}
+        {distributeurs.quand > 0 && (seule ? " Seule votre box distribue les adresses : c'est normal." : distributeurs.liste.length === 0 ? " Personne n'a répondu à la question « qui distribue les adresses ? » ; Vigilune la repose toutes les cinq minutes." : ` Adresses distribuées par ${distributeurs.liste.join(" et ")}.`)}
         {examines > 0 && ` ${examines} ${examines > 1 ? "appareils examinés" : "appareil examiné"}${etat.examen_en_cours ? ", examen en cours" : ""}.`}
         {aIdentifier.length > 0 && " Donnez un nom aux appareils orange : un inconnu se repérera ensuite au premier coup d'œil."}
       </p>
@@ -325,7 +325,7 @@ function LigneService({ s, etat, agir }: { s: Service; etat: Etat; agir: Agir })
         <p className="technique">Porte {s.port} ouverte{a && ` · ${a.ip}`} · vue {quand(s.premiere_vue, etat.maintenant)}</p>
       </div>
       <div className="actions">
-        {a && <button className="principal" title="Sentinelle regarde de nouveau. Porte refermée : l'alerte disparaît." disabled={examine(etat, a)} onClick={() => agir(examiner(s.mac))}>{examine(etat, a) ? "Vérification…" : "C'est réglé, revérifier"}</button>}
+        {a && <button className="principal" title="Vigilune regarde de nouveau. Porte refermée : l'alerte disparaît." disabled={examine(etat, a)} onClick={() => agir(examiner(s.mac))}>{examine(etat, a) ? "Vérification…" : "C'est réglé, revérifier"}</button>}
         <button title="Vous savez pourquoi cette porte est ouverte. Plus d'alerte pour elle." onClick={() => agir(accepterService(s, true))}>Accepter</button>
       </div>
     </li>
@@ -340,7 +340,7 @@ function Examen({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir }) {
   const nommer = (l: Service[]) => l.map((s) => `${s.nom} (${s.port})`).join(", ");
   const risques = siens.filter((s) => s.niveau !== "info" && !s.accepte), acceptes = siens.filter((s) => s.niveau !== "info" && s.accepte), normales = siens.filter((s) => s.niveau === "info");
   if (examine(etat, a)) return <p role="status">Examen en cours, quelques secondes…</p>;
-  if (!a.examen) return <p>{a.derniere_vue > etat.maintenant - EN_LIGNE ? "Pas encore examiné : il est connecté mais ne répond pas, sans doute en veille. Allumez son écran, puis cliquez sur « Examiner »." : "Pas encore examiné : Sentinelle le fera quand il sera en ligne."}</p>;
+  if (!a.examen) return <p>{a.derniere_vue > etat.maintenant - EN_LIGNE ? "Pas encore examiné : il est connecté mais ne répond pas, sans doute en veille. Allumez son écran, puis cliquez sur « Examiner »." : "Pas encore examiné : Vigilune le fera quand il sera en ligne."}</p>;
   return (
     <>
       {risques.length > 0 && <p className="a-voir"><b>À vérifier :</b> {nommer(risques)}</p>}
@@ -396,11 +396,11 @@ function BlocageAppareil(p: { a: Appareil; etat: Etat; agir: Agir; fermer: () =>
   return p.etat.box.pilotable || p.a.bloque ? <BlocageBox {...p} /> : <BlocageGuide {...p} />;
 }
 
-/** Certaines box ne se commandent pas depuis Sentinelle : on explique comment faire. */
+/** Certaines box ne se commandent pas depuis Vigilune : on explique comment faire. */
 function BlocageGuide({ a, etat, fermer }: { a: Appareil; etat: Etat; fermer: () => void }) {
   return (
     <Confirmer titre={`Bloquer ${nomAppareil(a)}`} faire={() => Promise.resolve()} fermer={fermer}>
-      <p>Sentinelle ne sait pas commander cette box. Cela se fait dans sa page de réglages :</p>
+      <p>Vigilune ne sait pas commander cette box. Cela se fait dans sa page de réglages :</p>
       <ul>
         <li>Ouvrez <code>http://{etat.passerelle}</code> dans un navigateur, ou l'application de votre opérateur.</li>
         <li>Cherchez « Contrôle parental », « Planification Wi-Fi » ou « Filtrage MAC ».</li>
@@ -426,7 +426,7 @@ function BlocageBox({ a, agir, fermer }: { a: Appareil; agir: Agir; fermer: () =
           <ul>
             <li>La box lui coupe Internet, jour et nuit, jusqu'à ce que vous le débloquiez.</li>
             <li>Il reste connecté à la maison et peut encore parler à vos autres appareils, mais n'atteint plus rien dehors.</li>
-            {!!autres && <li>{autres > 1 ? `${autres} autres appareils sont inscrits` : "Un autre appareil est inscrit"} aux « Pauses Internet » de la box, sans pause en service. Sentinelle les en retire pour ne pas les couper aussi, et les remettra au déblocage.</li>}
+            {!!autres && <li>{autres > 1 ? `${autres} autres appareils sont inscrits` : "Un autre appareil est inscrit"} aux « Pauses Internet » de la box, sans pause en service. Vigilune les en retire pour ne pas les couper aussi, et les remettra au déblocage.</li>}
           </ul>
           {a.statut !== "connu" && <p>Si c'est un intrus, changez aussi le mot de passe du Wi-Fi : un appareil peut changer d'identité et revenir.</p>}
           {!pret && <p role="status">Je vérifie auprès de la box…</p>}
@@ -449,8 +449,8 @@ function Inconnu({ a, etat, agir, aMoi, bloquer, fermer, direct, setDirect }: { 
       {test ? <Reperer a={a} present={direct} setPresent={setDirect} /> : <button onClick={() => setTest(true)}>Tester : est-ce celui-ci ?</button>}
       <h4>3. Décidez</h4>
       <button className="choix" onClick={aMoi}><b>C'est à moi</b><span>Vous lui donnez un nom. Il passe en vert.</span></button>
-      <button className="choix" onClick={() => { agir(definirAppareil(a, { statut: "surveille" })); fermer(); }}><b>Surveiller</b><span>Rien n'est coupé. Sentinelle vous prévient à chacun de ses retours, après 30 minutes d'absence.</span></button>
-      <button className="choix danger" onClick={bloquer}><b>Bloquer</b><span>{etat.box.pilotable ? "La box lui coupe Internet. Une confirmation vous est demandée, et vous pourrez le débloquer." : "Sentinelle vous montre comment le faire dans votre box."}</span></button>
+      <button className="choix" onClick={() => { agir(definirAppareil(a, { statut: "surveille" })); fermer(); }}><b>Surveiller</b><span>Rien n'est coupé. Vigilune vous prévient à chacun de ses retours, après 30 minutes d'absence.</span></button>
+      <button className="choix danger" onClick={bloquer}><b>Bloquer</b><span>{etat.box.pilotable ? "La box lui coupe Internet. Une confirmation vous est demandée, et vous pourrez le débloquer." : "Vigilune vous montre comment le faire dans votre box."}</span></button>
       <button className="lien" onClick={fermer}>Décider plus tard</button>
     </div>
   );
@@ -689,7 +689,7 @@ function BoutonProgramme({ chemin, nom, bloque, agir }: { chemin: string; nom: s
               {/^(node|python|pythonw|java|cargo|git|git-remote-https|curl|claude|ollama)$/i.test(nom) && <li><b>Attention :</b> tous vos projets et outils qui passent par ce fichier perdront Internet eux aussi.</li>}
             </ul>
           ) : <p>Il retrouve Internet et le réseau de la maison.</p>}
-          <p>Windows va vous demander de confirmer pour « Sentinelle.exe », d'un éditeur inconnu : c'est normal, elle n'a pas de signature payante. Répondez Oui.</p>
+          <p>Windows va vous demander de confirmer pour « Vigilune.exe », d'un éditeur inconnu : c'est normal, elle n'a pas de signature payante. Répondez Oui.</p>
           <p className="technique">{chemin}</p>
         </Confirmer>
       )}
@@ -753,7 +753,7 @@ function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
   if (!box.presente) {
     return (
       <Partie id="box" titre="Ma box">
-        <p className="vide">{!etat.reseau ? "Aucun réseau surveillé pour l'instant." : etat.dernier_scan ? <>Votre box ne répond pas aux questions de Sentinelle : l'UPnP y est sans doute coupé, ce qui est plutôt une bonne chose. Ses réglages sont à l'adresse <code>http://{etat.passerelle}</code>.</> : "Recherche de la box en cours…"}</p>
+        <p className="vide">{!etat.reseau ? "Aucun réseau surveillé pour l'instant." : etat.dernier_scan ? <>Votre box ne répond pas aux questions de Vigilune : l'UPnP y est sans doute coupé, ce qui est plutôt une bonne chose. Ses réglages sont à l'adresse <code>http://{etat.passerelle}</code>.</> : "Recherche de la box en cours…"}</p>
       </Partie>
     );
   }
@@ -770,14 +770,14 @@ function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
   const actives = ouvertures.filter((o) => o.active);
   const eteintes = ouvertures.filter((o) => !o.active);
   return (
-    <Partie id="box" titre="Ma box" note={box.pilotable ? `${nomBox(box)}${box.version ? `, version ${box.version}` : ""}. Sentinelle la lit, et n'y change rien sauf quand vous bloquez un appareil.` : `${box.modele || "Box Internet"}. Sentinelle la lit sans rien y changer.`}>
+    <Partie id="box" titre="Ma box" note={box.pilotable ? `${nomBox(box)}${box.version ? `, version ${box.version}` : ""}. Vigilune la lit, et n'y change rien sauf quand vous bloquez un appareil.` : `${box.modele || "Box Internet"}. Vigilune la lit sans rien y changer.`}>
       {box.connectee && <MesureWifi etat={etat} agir={agir} />}
       <section>
         <div className="rang">
           <h3>Portes ouvertes à Internet <span className="nombre">{actives.length}</span></h3>
           {ouvertures.some((o) => o.nouveau) && <button onClick={() => agir(ouverturesLues())}>J'ai vérifié</button>}
         </div>
-        {!box.complete && <p className="note">Seulement celles que les appareils ont demandées (UPnP). {box.pilotable ? "Pour voir aussi les règles ajoutées à la main, connectez Sentinelle à la box ci-dessous." : <>Les règles ajoutées à la main se voient dans la box : <code>http://{etat.passerelle}</code>.</>}</p>}
+        {!box.complete && <p className="note">Seulement celles que les appareils ont demandées (UPnP). {box.pilotable ? "Pour voir aussi les règles ajoutées à la main, connectez Vigilune à la box ci-dessous." : <>Les règles ajoutées à la main se voient dans la box : <code>http://{etat.passerelle}</code>.</>}</p>}
         {!box.lisible ? <p className="encart">{box.connectee || !box.complete ? "Votre box ne donne pas cette liste." : "La liste n'a pas pu être lue cette fois."}</p> : actives.length === 0 ? <p className="encart">Aucune. {box.complete ? "Personne ne peut entrer depuis Internet par une redirection de la box." : "Aucun appareil n'a ouvert de porte tout seul."}</p>
           : <ul className="liste">{actives.map((o) => <LigneOuverture key={o.cle} o={o} etat={etat} />)}</ul>}
       </section>
@@ -797,8 +797,8 @@ function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
           </>
         ) : (
           <>
-            {box.genre === "freebox" ? <p>Aucun mot de passe à donner : cliquez, puis acceptez « Sentinelle » sur l'écran de la Freebox. Sentinelle verra aussi les appareils en veille et toutes les portes ouvertes. Pour bloquer un appareil, il faudra en plus lui donner le droit de modifier les réglages, dans Freebox OS.</p>
-              : <p>Avec le mot de passe administrateur, celui de <code>{box.genre === "livebox" ? `http://${etat.passerelle}` : "https://mabbox.bytel.fr"}</code>, Sentinelle voit aussi les appareils en veille et mesure leur Wi-Fi. Il est rangé dans le coffre de Windows et n'est envoyé qu'à votre box.{box.genre === "livebox" && " Comme sur la page de la Livebox, il circule sans chiffrement dans la maison."}</p>}
+            {box.genre === "freebox" ? <p>Aucun mot de passe à donner : cliquez, puis acceptez « Vigilune » sur l'écran de la Freebox. Vigilune verra aussi les appareils en veille et toutes les portes ouvertes. Pour bloquer un appareil, il faudra en plus lui donner le droit de modifier les réglages, dans Freebox OS.</p>
+              : <p>Avec le mot de passe administrateur, celui de <code>{box.genre === "livebox" ? `http://${etat.passerelle}` : "https://mabbox.bytel.fr"}</code>, Vigilune voit aussi les appareils en veille et mesure leur Wi-Fi. Il est rangé dans le coffre de Windows et n'est envoyé qu'à votre box.{box.genre === "livebox" && " Comme sur la page de la Livebox, il circule sans chiffrement dans la maison."}</p>}
             {ESSAI.includes(box.genre) && <p className="note">Cette box n'a pas encore été essayée en vrai, seulement simulée. Après un blocage, vérifiez que l'appareil n'a plus Internet.</p>}
             {(refus || box.message) && <p className="probleme" role="alert">{refus || box.message}</p>}
             <form className="edition" onSubmit={(e) => { e.preventDefault(); connecter(); }}>
@@ -882,7 +882,7 @@ function Journal({ etat }: { etat: Etat }) {
   const liste = etat.evenements.filter((e) => !alertes || e.niveau !== "info");
   return (
     <>
-      <Titre note="Les 500 derniers changements. Rien n'est oublié quand Sentinelle s'arrête.">Journal</Titre>
+      <Titre note="Les 500 derniers changements. Rien n'est oublié quand Vigilune s'arrête.">Journal</Titre>
       <div className="filtres">
         <button aria-pressed={!alertes} className={alertes ? "" : "actif"} onClick={() => setAlertes(false)}>Tout</button>
         <button aria-pressed={alertes} className={alertes ? "actif" : ""} onClick={() => setAlertes(true)}>Alertes seulement</button>
@@ -916,7 +916,7 @@ function Parametres({ etat, setErreur }: { etat: Etat; setErreur: (e: string) =>
         </label>
       </section>
       <section className="reglage">
-        <h2>Ce que Sentinelle voit</h2>
+        <h2>Ce que Vigilune voit</h2>
         <p>Tous les programmes de ce PC, et la présence de chaque appareil branché à la maison. Elle ne voit pas ce que votre TV ou vos téléphones échangent avec Internet.</p>
         <p>Une fois par jour, elle frappe à {etat.portes_testees} portes de chaque appareil pour voir lesquelles s'ouvrent. Elle n'entre pas, n'essaie aucun mot de passe et ne change rien.</p>
         <p>Elle ne bloque jamais rien toute seule. Un appareil est coupé par la box (Bbox, Freebox ou Livebox), un programme par le pare-feu de Windows, toujours après votre confirmation.</p>
@@ -925,7 +925,7 @@ function Parametres({ etat, setErreur }: { etat: Etat; setErreur: (e: string) =>
       </section>
       <section className="reglage">
         <h2>Vos données</h2>
-        <p>Tout reste sur ce PC, dans <code>{etat.dossier}</code>. Rien de ce que Sentinelle voit n'est envoyé sur Internet. Le mot de passe de la box est à part, dans le coffre de Windows.</p>
+        <p>Tout reste sur ce PC, dans <code>{etat.dossier}</code>. Rien de ce que Vigilune voit n'est envoyé sur Internet. Le mot de passe de la box est à part, dans le coffre de Windows.</p>
       </section>
     </>
   );

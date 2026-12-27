@@ -11,7 +11,7 @@ execFileSync(process.execPath, [join(ici, "outils/licences.mjs")], { stdio: "inh
 const options = [`--remap-path-prefix=${homedir()}=.`, `--remap-path-prefix=${ici}=.`, "-Clink-arg=/PDBALTPATH:%_PDB%"];
 const jointes = JSON.stringify({ bundle: { resources: { "licences-tierces.txt": "licences-tierces.txt", "../LICENSE.md": "LICENCE.md" } } });
 execFileSync(process.execPath, [join(ici, "node_modules/@tauri-apps/cli/tauri.js"), "build", "--config", jointes, ...process.argv.slice(2)], { cwd: ici, stdio: "inherit", env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: options.join("\x1f") } });
-const exe = readFileSync(join(ici, "src-tauri/target/release/sentinelle.exe"));
+const exe = readFileSync(join(ici, "src-tauri/target/release/vigilune.exe"));
 for (const mot of [userInfo().username, homedir(), ici]) {
   for (const forme of [Buffer.from(mot), Buffer.from(mot, "utf16le"), Buffer.from(mot.replaceAll("\\", "/"))]) {
     if (exe.includes(forme)) throw new Error("Le programme contient un chemin de ce PC : à ne pas distribuer.");

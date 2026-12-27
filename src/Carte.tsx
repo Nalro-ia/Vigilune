@@ -473,7 +473,7 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
 
     const boucle = (ms: number) => {
       image = requestAnimationFrame(boucle);
-      // Trente images par seconde suffisent, vingt quand on travaille dans une autre fenêtre : Sentinelle doit rester légère.
+      // Trente images par seconde suffisent, vingt quand on travaille dans une autre fenêtre : Vigilune doit rester légère.
       if (ms - dernier < (calme ? 500 : document.hasFocus() ? 30 : 45) || document.hidden || !visible) return;
       dernier = ms;
       dessiner(ms);

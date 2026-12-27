@@ -41,7 +41,7 @@ const PAUSE_DISTRIBUTEUR: Duration = Duration::from_secs(300);
 /// Chaque appareil est réexaminé une fois par jour, en secondes.
 const PAUSE_EXAMEN: i64 = 86_400;
 
-/// Un réseau que Sentinelle ne surveille pas : elle attend la réponse de l'utilisateur, ou il a dit non.
+/// Un réseau que Vigilune ne surveille pas : elle attend la réponse de l'utilisateur, ou il a dit non.
 #[derive(Clone, serde::Serialize)]
 struct Ailleurs {
     #[serde(skip)]
@@ -50,7 +50,7 @@ struct Ailleurs {
     refuse: bool,
 }
 
-struct Sentinelle {
+struct Vigilune {
     /// Une maison inventée, pour essayer sans rien toucher.
     demo: bool,
     ailleurs: Mutex<Option<Ailleurs>>,
@@ -75,9 +75,9 @@ struct Sentinelle {
     bloques: RwLock<HashSet<String>>,
 }
 
-type Partage = Arc<Sentinelle>;
+type Partage = Arc<Vigilune>;
 
-impl Sentinelle {
+impl Vigilune {
     fn base(&self) -> MutexGuard<'_, Connection> {
         self.base.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -160,18 +160,18 @@ fn icone(niveau: &str) -> Image<'static> {
     Image::new_owned(pixels, 32, 32)
 }
 
-fn peindre(app: &AppHandle, s: &Sentinelle, avant: &mut &'static str) {
+fn peindre(app: &AppHandle, s: &Vigilune, avant: &mut &'static str) {
     let Ok(niveau) = s.niveau() else { return };
     if niveau == *avant {
         return;
     }
     *avant = niveau;
-    if let Some(t) = app.tray_by_id("sentinelle") {
+    if let Some(t) = app.tray_by_id("vigilune") {
         let _ = t.set_icon(Some(icone(niveau)));
         let _ = t.set_tooltip(Some(match niveau {
-            "critique" => "Sentinelle : alerte importante",
-            "attention" => "Sentinelle : quelque chose est à regarder",
-            _ => "Sentinelle : tout est calme",
+            "critique" => "Vigilune : alerte importante",
+            "attention" => "Vigilune : quelque chose est à regarder",
+            _ => "Vigilune : tout est calme",
         }));
     }
 }
@@ -181,7 +181,7 @@ fn prevenir(app: &AppHandle, alertes: &[base::Evenement]) {
         let _ = app.notification().builder().title(titre).body(corps).show();
     };
     if alertes.len() > 3 {
-        envoyer("Sentinelle", &format!("{} nouvelles alertes. Ouvrez Sentinelle pour les voir.", alertes.len()));
+        envoyer("Vigilune", &format!("{} nouvelles alertes. Ouvrez Vigilune pour les voir.", alertes.len()));
     } else {
         for a in alertes {
             envoyer(&a.titre, &a.detail);
@@ -233,7 +233,7 @@ fn boucle_veille(app: AppHandle, s: Partage) {
 }
 
 /// Au lancement, on retrouve tout de suite les appareils déjà connus, sans attendre la recherche complète.
-fn retrouver(app: &AppHandle, s: &Sentinelle, r: &appareils::Reseau, connus: &[base::Appareil]) {
+fn retrouver(app: &AppHandle, s: &Vigilune, r: &appareils::Reseau, connus: &[base::Appareil]) {
     let noter = |mut vus: Vec<appareils::Trouve>, hotes: &[bbox::Hote]| {
         // Un inconnu attend la vraie recherche, qui sait dire qui il est.
         vus.retain(|t| connus.iter().any(|a| a.mac == t.mac));
@@ -277,7 +277,7 @@ fn boucle_appareils(app: AppHandle, s: Partage) {
         let r = appareils::reseau().and_then(|r| s.chez_moi(r).unwrap_or_else(|e| { s.signaler(e.to_string()); None }));
         let attente = s.ailleurs.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(a) = attente.filter(|a| !a.refuse && avant.as_ref() != Some(&a.cle)) {
-            let _ = app.notification().builder().title("Nouveau réseau").body(format!("Êtes-vous chez vous{} ? Sentinelle attend votre réponse avant de le surveiller.", if a.nom.is_empty() { String::new() } else { format!(", sur « {} »", a.nom) })).show();
+            let _ = app.notification().builder().title("Nouveau réseau").body(format!("Êtes-vous chez vous{} ? Vigilune attend votre réponse avant de le surveiller.", if a.nom.is_empty() { String::new() } else { format!(", sur « {} »", a.nom) })).show();
         }
         *s.reseau.lock().unwrap_or_else(|e| e.into_inner()) = r.clone();
         if let Some(r) = r {
@@ -482,7 +482,7 @@ fn etat(s: State<Partage>) -> Result<Value, String> {
         "portes": portes,
         "evenements": texte(base::evenements(&c, 500))?,
         "erreur": erreur,
-        "dossier": if s.demo { "%LOCALAPPDATA%\\Sentinelle".into() } else { s.dossier.display().to_string() },
+        "dossier": if s.demo { "%LOCALAPPDATA%\\Vigilune".into() } else { s.dossier.display().to_string() },
     }))
 }
 
@@ -549,7 +549,7 @@ fn ouvrir_page(app: AppHandle, s: State<Partage>) -> Result<Value, String> {
         *page = Some(page::Page::ouvrir(ip, Arc::new(move |de, nom: &str, genre: &str| {
             let de = if de.is_loopback() { r.ip } else { de };
             let mac = if de == r.ip { Some(r.mac_locale.clone()) } else { appareils::question_arp(de) };
-            let mac = mac.ok_or("Sentinelle n'a pas retrouvé cet appareil. Vérifiez qu'il est bien sur le Wi-Fi de la maison, puis réessayez.")?;
+            let mac = mac.ok_or("Vigilune n'a pas retrouvé cet appareil. Vérifiez qu'il est bien sur le Wi-Fi de la maison, puis réessayez.")?;
             {
                 let mut c = partage.base();
                 let t = texte(c.transaction())?;
@@ -588,12 +588,12 @@ fn definir_porte(s: State<Partage>, cle: String, statut: String) -> Result<(), S
         "regle" => "réglé, nouvelle alerte s'il revient",
         _ => "à vérifier de nouveau",
     };
-    texte(base::noter(&c, "info", "programme", &format!("{programme} : {quoi}"), "Décision prise dans Sentinelle."))?;
+    texte(base::noter(&c, "info", "programme", &format!("{programme} : {quoi}"), "Décision prise dans Vigilune."))?;
     Ok(())
 }
 
 /// Un appareil qu'on a le droit de bloquer : ni la box, ni ce PC. Renvoie son nom et combien d'autres sont déjà bloqués.
-fn a_bloquer(s: &Sentinelle, mac: &str) -> Result<(String, usize), String> {
+fn a_bloquer(s: &Vigilune, mac: &str) -> Result<(String, usize), String> {
     let r = s.reseau.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or("Aucun réseau domestique trouvé sur ce PC.")?;
     let tous = texte(base::appareils(&s.base(), &r.cle))?;
     let a = tous.iter().find(|a| a.mac == mac).ok_or("Appareil inconnu.")?;
@@ -601,10 +601,10 @@ fn a_bloquer(s: &Sentinelle, mac: &str) -> Result<(String, usize), String> {
         return Err("C'est votre box : la bloquer couperait toute la maison.".into());
     }
     if a.mac == r.mac_locale || a.ip == r.ip.to_string() {
-        return Err("C'est ce PC : Sentinelle ne se coupe pas elle-même d'Internet.".into());
+        return Err("C'est ce PC : Vigilune ne se coupe pas elle-même d'Internet.".into());
     }
     if !s.boitier.vue().pilotable {
-        return Err("Sentinelle ne sait pas commander cette box. Faites-le depuis sa page de réglages.".into());
+        return Err("Vigilune ne sait pas commander cette box. Faites-le depuis sa page de réglages.".into());
     }
     let nom = [&a.nom, &a.presente, &a.nom_reseau, &a.mac].into_iter().find(|n| !n.is_empty()).cloned().unwrap_or_default();
     Ok((nom, tous.iter().filter(|b| b.bloque > 0 && b.mac != mac).count()))
@@ -634,7 +634,7 @@ fn bloquer_appareil(s: State<Partage>, mac: String) -> Result<(), String> {
     }
     let c = s.base();
     texte(c.execute("UPDATE appareils SET bloque = ?3, nouveau = 0 WHERE reseau = ?1 AND mac = ?2", params![s.cle_reseau(), mac, base::maintenant()]))?;
-    texte(base::noter(&c, "info", "appareil", &format!("{nom} : bloqué"), "La box lui coupe Internet, jour et nuit. Décision prise dans Sentinelle."))?;
+    texte(base::noter(&c, "info", "appareil", &format!("{nom} : bloqué"), "La box lui coupe Internet, jour et nuit. Décision prise dans Vigilune."))?;
     Ok(())
 }
 
@@ -648,7 +648,7 @@ fn debloquer_appareil(s: State<Partage>, mac: String) -> Result<(), String> {
     }
     let c = s.base();
     texte(c.execute("UPDATE appareils SET bloque = 0 WHERE reseau = ?1 AND mac = ?2", params![s.cle_reseau(), mac]))?;
-    texte(base::noter(&c, "info", "appareil", &format!("{nom} : débloqué"), "Il retrouve Internet. Décision prise dans Sentinelle."))?;
+    texte(base::noter(&c, "info", "appareil", &format!("{nom} : débloqué"), "Il retrouve Internet. Décision prise dans Vigilune."))?;
     Ok(())
 }
 
@@ -659,7 +659,7 @@ fn bloquer_programme(s: State<Partage>, chemin: String, bloquer: bool) -> Result
         return Err(demo::REFUS.into());
     }
     if !bloquer && !s.bloques.read().unwrap_or_else(|e| e.into_inner()).contains(&chemin.to_lowercase()) {
-        return Err("Ce programme n'est pas bloqué par Sentinelle.".into());
+        return Err("Ce programme n'est pas bloqué par Vigilune.".into());
     }
     let resultat = parefeu::demander(&chemin, bloquer);
     *s.bloques.write().unwrap_or_else(|e| e.into_inner()) = parefeu::bloques();
@@ -684,10 +684,10 @@ fn connecter_box(s: State<Partage>, secret: String) -> Result<(), String> {
         return Err(demo::REFUS.into());
     }
     if !s.boitier.vue().pilotable {
-        return Err("Sentinelle ne sait pas se connecter à cette box.".into());
+        return Err("Vigilune ne sait pas se connecter à cette box.".into());
     }
     s.boitier.connecter(&secret)?;
-    texte(base::noter(&s.base(), "info", "box", "Sentinelle est connectée à la box", "Aucun réglage n'est modifié, sauf quand vous bloquez un appareil."))?;
+    texte(base::noter(&s.base(), "info", "box", "Vigilune est connectée à la box", "Aucun réglage n'est modifié, sauf quand vous bloquez un appareil."))?;
     s.scan_demande.store(true, Ordering::Relaxed);
     Ok(())
 }
@@ -739,10 +739,16 @@ fn main() {
         std::process::exit(parefeu::executer(&arguments[1..]));
     }
     let demo = arguments.iter().any(|a| a == demo::OPTION);
-    let dossier = demo.then(|| std::env::temp_dir().join("Sentinelle-demo"))
-        .or_else(|| std::env::var_os("SENTINELLE_DATA").map(PathBuf::from))
-        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Sentinelle")))
+    let dossier = demo.then(|| std::env::temp_dir().join("Vigilune-demo"))
+        .or_else(|| std::env::var_os("VIGILUNE_DATA").map(PathBuf::from))
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Vigilune")))
         .expect("Dossier de données introuvable");
+    // Avant la fenêtre, qui relit sa place dès son ouverture.
+    let reprise = if demo || std::env::var_os("VIGILUNE_DATA").is_some() {
+        Ok(())
+    } else {
+        std::fs::create_dir_all(&dossier).map_err(Into::into).and_then(|_| base::reprendre(&dossier.with_file_name("Sentinelle"), &dossier)).map_err(|e| e.to_string())
+    };
     let fichier_fenetre = dossier.join("fenetre.json").display().to_string();
     let mut application = tauri::Builder::default();
     // La démonstration peut tourner à côté de la vraie veille.
@@ -760,14 +766,15 @@ fn main() {
         )
         .invoke_handler(tauri::generate_handler![etat, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme])
         .setup(move |app| {
+            reprise?;
             std::fs::create_dir_all(&dossier)?;
             let discret = std::env::args().any(|a| a == "--discret");
             // Une maison neuve à chaque démonstration.
-            let base = if demo { base::preparer(Connection::open_in_memory()?)? } else { base::ouvrir(&dossier.join("sentinelle.db"))? };
+            let base = if demo { base::preparer(Connection::open_in_memory()?)? } else { base::ouvrir(&dossier.join("vigilune.db"))? };
             if demo {
                 demo::remplir(&base)?;
             }
-            let s: Partage = Arc::new(Sentinelle {
+            let s: Partage = Arc::new(Vigilune {
                 demo,
                 ailleurs: Mutex::new(None),
                 base: Mutex::new(base),
@@ -791,9 +798,9 @@ fn main() {
 
             let ouvrir = MenuItem::with_id(app, "ouvrir", "Ouvrir", true, None::<&str>)?;
             let arreter = MenuItem::with_id(app, "arreter", "Arrêter la veille", true, None::<&str>)?;
-            TrayIconBuilder::with_id("sentinelle")
+            TrayIconBuilder::with_id("vigilune")
                 .icon(icone("calme"))
-                .tooltip("Sentinelle")
+                .tooltip("Vigilune")
                 .menu(&Menu::with_items(app, &[&ouvrir, &arreter])?)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
@@ -856,7 +863,7 @@ fn main() {
             _ => {}
         })
         .build(tauri::generate_context!())
-        .expect("Sentinelle n'a pas pu démarrer")
+        .expect("Vigilune n'a pas pu démarrer")
         .run(|_, e| {
             // Fermer la fenêtre n'arrête pas la veille ; seul « Arrêter la veille » le fait.
             if let RunEvent::ExitRequested { api, code: None, .. } = e {

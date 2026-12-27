@@ -62,7 +62,7 @@ const PROGRAMMES: [Programme; 8] = [
 pub fn remplir(c: &Connection) -> Result<()> {
     let (quand, jour) = (maintenant(), 86_400);
     base::regler(c, &format!("debut|{CLE}"), &(quand - 30 * jour).to_string())?;
-    base::noter(c, "info", "sentinelle", "Première veille", "8 portes et programmes relevés comme point de départ.")?;
+    base::noter(c, "info", "vigilune", "Première veille", "8 portes et programmes relevés comme point de départ.")?;
     base::noter(c, "info", "appareil", "Premier relevé de la maison", "15 appareils trouvés. Pendant 24 h, les suivants sont ajoutés sans alerte.")?;
     for (n, nom, genre, marque, statut, lien, bande, signal, debit, present) in APPAREILS {
         let vue = if present { quand } else { quand - 5 * 3600 };

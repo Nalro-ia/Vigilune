@@ -1,6 +1,6 @@
-# Sentinelle
+# Vigilune
 
-**Le gardien de votre réseau domestique, pour Windows.** Sentinelle montre qui est connecté chez vous, surveille les programmes de votre PC, et explique chaque alerte en français simple.
+**Le gardien de votre réseau domestique, pour Windows.** Vigilune montre qui est connecté chez vous, surveille les programmes de votre PC, et explique chaque alerte en français simple.
 
 *A home network guardian for Windows (French interface): device map, program monitoring, plain-language alerts.*
 
@@ -24,11 +24,11 @@
 
 ## Installer
 
-1. Téléchargez **`Sentinelle_2.1.0_x64-setup.exe`** dans la [dernière version](https://github.com/Nalro-ia/Sentinelle/releases/latest).
+1. Téléchargez **`Vigilune_2.2.0_x64-setup.exe`** dans la [dernière version](https://github.com/Nalro-ia/Vigilune/releases/latest).
 2. Windows peut afficher « Windows a protégé votre ordinateur » : l'installeur n'est pas signé par un certificat payant. Cliquez sur **Informations complémentaires**, puis **Exécuter quand même**.
 3. Au premier lancement, répondez à « Êtes-vous chez vous ? ». La première journée est un apprentissage : les appareils trouvés sont ajoutés sans alerte.
 
-Windows 10 ou 11 (64 bits), sans droits d'administrateur. Pour voir une maison inventée, sans rien chercher sur votre réseau, lancez `sentinelle.exe --demo`.
+Windows 10 ou 11 (64 bits), sans droits d'administrateur. Pour voir une maison inventée, sans rien chercher sur votre réseau, lancez `vigilune.exe --demo`.
 
 Avant de désinstaller, débloquez ce que vous aviez bloqué : les blocages sont dans la box et dans le pare-feu de Windows, ils resteraient en place.
 
@@ -40,17 +40,17 @@ Avant de désinstaller, débloquez ce que vous aviez bloqué : les blocages sont
 | Portes ouvertes à Internet | toutes | toutes | toutes | celles demandées par UPnP |
 | Appareils en veille | oui | oui | oui | non |
 | Qualité du Wi-Fi | oui | non | oui | non |
-| Bloquer un appareil | oui | oui | oui | Sentinelle explique comment faire |
+| Bloquer un appareil | oui | oui | oui | Vigilune explique comment faire |
 | Accès à donner | mot de passe de la box | à accepter sur l'écran de la Freebox | mot de passe de la box | aucun |
 | **Essayé sur une vraie box** | **oui** (F@st5688b) | **non**, box simulée | **non**, box simulée | **non** |
 
-Freebox et Livebox sont écrites d'après la [documentation de Free](https://dev.freebox.fr/sdk/os/) et les projets libres [LiveboxMonitor](https://github.com/p-dor/LiveboxMonitor), [livebox](https://github.com/maelvls/livebox) et [sysbus](https://github.com/rene-d/sysbus). Sentinelle n'annonce un blocage qu'après l'avoir relu dans la box ; sinon, elle remet tout en place et le dit. Pour les box SFR, aucune façon fiable de bloquer un appareil n'a été trouvée.
+Freebox et Livebox sont écrites d'après la [documentation de Free](https://dev.freebox.fr/sdk/os/) et les projets libres [LiveboxMonitor](https://github.com/p-dor/LiveboxMonitor), [livebox](https://github.com/maelvls/livebox) et [sysbus](https://github.com/rene-d/sysbus). Vigilune n'annonce un blocage qu'après l'avoir relu dans la box ; sinon, elle remet tout en place et le dit. Pour les box SFR, aucune façon fiable de bloquer un appareil n'a été trouvée.
 
 Vous avez une de ces box ? Dites dans les *issues* ce qui marche ou non : ne publiez ni nom, ni adresse MAC, ni mot de passe.
 
 ## Vie privée
 
-- Tout reste sur votre PC, dans `%LOCALAPPDATA%\Sentinelle`. Aucun compte, aucune statistique envoyée.
+- Tout reste sur votre PC, dans `%LOCALAPPDATA%\Vigilune`. Aucun compte, aucune statistique envoyée.
 - Seul accès à Internet : le téléchargement quotidien des listes [Spamhaus DROP](https://www.spamhaus.org/drop/) et [Feodo Tracker](https://feodotracker.abuse.ch/). La comparaison se fait sur votre PC.
 - L'accès à la box est rangé dans le Gestionnaire d'identification de Windows et ne part que vers elle. La connexion est chiffrée avec une Bbox ou une Freebox ; la Livebox, elle, reçoit son mot de passe sans chiffrement, comme sur sa propre page.
 - Sur un réseau inconnu, elle demande d'abord « Êtes-vous chez vous ? ». N'examinez que votre propre réseau.
@@ -72,7 +72,7 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 - Il faut [Node.js](https://nodejs.org), [Rust](https://rustup.rs) et les [outils C++ de Visual Studio](https://v2.tauri.app/start/prerequisites/), puis `npm install`.
 - Installeur : `npm run installeur`. Il refuse un programme qui contiendrait un chemin du PC.
 - Tests : `cargo test` dans `src-tauri`. Avec `-- --ignored`, ils lisent le vrai PC et le vrai réseau.
-- Autre dossier de données : variable `SENTINELLE_DATA`.
+- Autre dossier de données : variable `VIGILUNE_DATA`.
 - Marques des appareils : `npm update oui-data`, puis `node outils/constructeurs.mjs`.
 
 | Fichier | Rôle |
@@ -89,11 +89,11 @@ Pour ajouter une box, `freebox.rs` sert de modèle : lire, prévoir, bloquer, re
 
 ## Licence
 
-© 2026 Nalro-IA. Le code est visible, mais **Sentinelle n'est pas à vendre** : elle est sous licence [PolyForm Noncommercial 1.0.0](LICENSE.md).
+© 2026 Nalro-IA. Le code est visible, mais **Vigilune n'est pas à vendre** : elle est sous licence [PolyForm Noncommercial 1.0.0](LICENSE.md).
 
 - **Permis** : l'utiliser chez soi, lire le code, l'étudier, le modifier et le partager, sans but commercial et en gardant la mention d'auteur.
 - **Interdit** : la vendre, l'intégrer à un produit ou à un service payant, s'en servir dans une activité commerciale.
 
-Pour tout autre usage, demandez d'abord l'accord de l'auteur dans les *issues*. Le nom « Sentinelle » et son logo ne sont pas cédés. Ce texte est un résumé : seule la licence fait foi.
+Pour tout autre usage, demandez d'abord l'accord de l'auteur dans les *issues*. Le nom « Vigilune » et son logo ne sont pas cédés. Ce texte est un résumé : seule la licence fait foi.
 
 Données de tiers : [TIERS.md](TIERS.md).

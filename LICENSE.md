@@ -75,4 +75,4 @@ The **licensor** is the individual or entity offering these terms, and the **sof
 
 ---
 
-Required Notice: Copyright (c) 2026 Nalro-IA (https://github.com/Nalro-ia/Sentinelle)
+Required Notice: Copyright (c) 2026 Nalro-IA (https://github.com/Nalro-ia/Vigilune)

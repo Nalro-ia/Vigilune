@@ -1,5 +1,5 @@
 //! La Freebox, par son API officielle (https://dev.freebox.fr/sdk/os/). Essayée sur une box simulée seulement.
-//! Pour bloquer : un profil « Sentinelle », en pause permanente, supprimé avec le dernier déblocage.
+//! Pour bloquer : un profil « Vigilune », en pause permanente, supprimé avec le dernier déblocage.
 
 use std::net::Ipv4Addr;
 use std::sync::Mutex;
@@ -14,8 +14,8 @@ use crate::coffre;
 
 const COFFRE: &str = "Freebox";
 const ADRESSE: &str = "https://mafreebox.freebox.fr";
-const APP: &str = "fr.ia.sentinelle";
-const PROFIL: &str = "Sentinelle";
+const APP: &str = "fr.ia.vigilune";
+const PROFIL: &str = "Vigilune";
 /// Seules les vraies Freebox ont un certificat signé par ces deux racines, publiées par Free.
 const RACINES: &str = include_str!("racines_freebox.pem");
 const PATIENCE_ACCORD: Duration = Duration::from_secs(150);
@@ -98,7 +98,7 @@ impl Freebox {
         let code = texte(&v["error_code"]);
         let message = match code.as_str() {
             "" => "La Freebox a répondu d'une façon inattendue.".into(),
-            "insufficient_rights" => "La Freebox refuse : Sentinelle n'en a pas le droit. Dans Freebox OS, ouvrez Paramètres, « Gestion des accès », onglet « Applications », puis Sentinelle, et cochez « Modification des réglages de la Freebox » et la gestion des profils.".into(),
+            "insufficient_rights" => "La Freebox refuse : Vigilune n'en a pas le droit. Dans Freebox OS, ouvrez Paramètres, « Gestion des accès », onglet « Applications », puis Vigilune, et cochez « Modification des réglages de la Freebox » et la gestion des profils.".into(),
             _ => format!("La Freebox a refusé ({code}) : {}", texte(&v["msg"])),
         };
         Err((code, message))
@@ -128,7 +128,7 @@ impl Freebox {
     pub fn connecter(&self) -> Result<(), String> {
         self.verifier()?;
         *verrou(&self.session) = None;
-        let demande = json!({ "app_id": APP, "app_name": "Sentinelle", "app_version": env!("CARGO_PKG_VERSION"), "device_name": "PC Windows" });
+        let demande = json!({ "app_id": APP, "app_name": "Vigilune", "app_version": env!("CARGO_PKG_VERSION"), "device_name": "PC Windows" });
         let r = self.poser("POST", "login/authorize/", Some(&demande)).map_err(|(code, m)| match code.as_str() {
             "new_apps_denied" | "apps_denied" => "La Freebox n'accepte pas de nouvelle application. Autorisez-les dans Freebox OS, Paramètres, « Gestion des accès ».".into(),
             _ => m,
@@ -165,12 +165,12 @@ impl Freebox {
     }
 
     fn demander(&self, methode: &str, chemin: &str, corps: Option<&Value>) -> Result<Value, Refus> {
-        let cle = coffre::lire(COFFRE).ok_or((String::new(), "Connectez d'abord Sentinelle à votre box, dans la partie « Ma box ».".to_string()))?;
+        let cle = coffre::lire(COFFRE).ok_or((String::new(), "Connectez d'abord Vigilune à votre box, dans la partie « Ma box ».".to_string()))?;
         let ouvrir = || {
             self.entrer(&cle).map_err(|(code, m)| {
                 if code == "invalid_token" {
                     coffre::oublier(COFFRE);
-                    return (code, "La Freebox n'accepte plus Sentinelle. Redemandez l'accès.".into());
+                    return (code, "La Freebox n'accepte plus Vigilune. Redemandez l'accès.".into());
                 }
                 (code, m)
             })
@@ -235,7 +235,7 @@ impl Freebox {
         prevoir(&self.controles()?, mac)?;
         self.poser_blocage(mac).map_err(|e| match self.retirer(mac) {
             Ok(()) => format!("{e} L'appareil n'est pas bloqué, et la Freebox est revenue comme avant."),
-            Err(_) => format!("{e} La Freebox n'a pas pu être remise comme avant : regardez le profil « Sentinelle » dans l'application Freebox Connect."),
+            Err(_) => format!("{e} La Freebox n'a pas pu être remise comme avant : regardez le profil « Vigilune » dans l'application Freebox Connect."),
         })
     }
 
@@ -281,7 +281,7 @@ impl Freebox {
             self.regler(&p.numero, &reste)?;
         }
         if self.profil()?.is_some_and(|p| p.macs.iter().any(|m| m == mac)) {
-            return Err("La Freebox n'a pas confirmé le déblocage. Réessayez, ou retirez l'appareil du profil « Sentinelle » dans Freebox Connect.".into());
+            return Err("La Freebox n'a pas confirmé le déblocage. Réessayez, ou retirez l'appareil du profil « Vigilune » dans Freebox Connect.".into());
         }
         Ok(())
     }

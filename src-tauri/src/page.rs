@@ -1,4 +1,4 @@
-//! La page « C'est moi » : un téléphone scanne un code, dit son nom, et Sentinelle sait lequel c'est.
+//! La page « C'est moi » : un téléphone scanne un code, dit son nom, et Vigilune sait lequel c'est.
 //! Ouverte à la demande, dix minutes au plus, avec une adresse secrète tirée au hasard.
 
 use std::io::{Read, Write};
@@ -96,7 +96,7 @@ fn servir(mut c: TcpStream, de: Ipv4Addr, jeton: &str, accueil: &Accueil) -> Opt
         return Some(true);
     }
     if chemin.trim_start_matches('/') != jeton {
-        repondre(&mut c, "404 Not Found", "<h1>Page introuvable</h1><p>Scannez de nouveau le code affiché par Sentinelle.</p>");
+        repondre(&mut c, "404 Not Found", "<h1>Page introuvable</h1><p>Scannez de nouveau le code affiché par Vigilune.</p>");
         return Some(false);
     }
     if methode == "POST" {
@@ -104,7 +104,7 @@ fn servir(mut c: TcpStream, de: Ipv4Addr, jeton: &str, accueil: &Accueil) -> Opt
         let (nom, genre) = (lire("nom").trim().to_string(), lire("type"));
         if !nom.is_empty() && TYPES.iter().any(|(c, _)| *c == genre) {
             match accueil(de, &nom, &genre) {
-                Ok(()) => repondre(&mut c, "200 OK", &format!("<h1>C'est noté</h1><p>Sentinelle connaît maintenant « {} ». Vous pouvez fermer cette page.</p>", proteger(&nom))),
+                Ok(()) => repondre(&mut c, "200 OK", &format!("<h1>C'est noté</h1><p>Vigilune connaît maintenant « {} ». Vous pouvez fermer cette page.</p>", proteger(&nom))),
                 Err(e) => repondre(&mut c, "200 OK", &format!("<h1>Presque</h1><p>{}</p>", proteger(&e))),
             }
             return Some(true);
@@ -116,7 +116,7 @@ fn servir(mut c: TcpStream, de: Ipv4Addr, jeton: &str, accueil: &Accueil) -> Opt
         &mut c,
         "200 OK",
         &format!(
-            "<h1>Quel est cet appareil ?</h1><p>Donnez-lui un nom que vous reconnaîtrez dans Sentinelle.</p>
+            "<h1>Quel est cet appareil ?</h1><p>Donnez-lui un nom que vous reconnaîtrez dans Vigilune.</p>
              <form method=\"post\"><label>Nom<input name=\"nom\" required maxlength=\"60\" autofocus placeholder=\"Ex. : Téléphone de Léa\"></label>
              <label>Type<select name=\"type\">{choix}</select></label><button>C'est à moi</button></form>"
         ),
@@ -175,7 +175,7 @@ fn proteger(t: &str) -> String {
 
 fn repondre(c: &mut TcpStream, statut: &str, contenu: &str) {
     let html = format!(
-        "<!doctype html><html lang=\"fr\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Sentinelle</title>
+        "<!doctype html><html lang=\"fr\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Vigilune</title>
 <style>body{{margin:0;padding:32px 20px;background:#0e1116;color:#f2f4f8;font:18px/1.5 system-ui,sans-serif}}main{{max-width:420px;margin:auto}}h1{{font-size:26px;line-height:1.25;margin:0 0 8px}}p{{color:#a3adb9;margin:0 0 24px}}label{{display:block;margin-bottom:18px;color:#a3adb9;font-size:15px}}input,select,button{{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:14px;border:1px solid #2b3340;border-radius:10px;background:#161b22;color:#f2f4f8;font:inherit;font-size:18px}}button{{background:#3dd68c;border:0;color:#062117;font-weight:600}}</style>
 <main>{contenu}</main></html>"
     );

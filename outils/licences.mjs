@@ -28,7 +28,7 @@ for (const p of paquets) {
     textes.set(t, [...(textes.get(t) ?? []), p.nom]);
   }
 }
-const sortie = [readFileSync(join(ici, "TIERS.md"), "utf8").replace(/\r/g, "").trim(), "Bibliothèques livrées dans Sentinelle\n\n" + paquets.map((p) => `${p.nom} : ${p.licence}`).sort().join("\n"),
+const sortie = [readFileSync(join(ici, "TIERS.md"), "utf8").replace(/\r/g, "").trim(), "Bibliothèques livrées dans Vigilune\n\n" + paquets.map((p) => `${p.nom} : ${p.licence}`).sort().join("\n"),
   ...[...textes].map(([t, noms]) => `Pour : ${noms.join(", ")}\n\n${t}`)].join(`\n\n${"=".repeat(80)}\n\n`);
 writeFileSync(join(ici, "src-tauri/licences-tierces.txt"), "\ufeff" + sortie.replace(/\n/g, "\r\n"));
 console.log(`${paquets.length} bibliothèques, ${textes.size} textes de licence.`);
