@@ -7,6 +7,7 @@ use rusqlite::{params, Connection, Result};
 use crate::appareils::Reseau;
 use crate::base::{self, maintenant};
 use crate::bbox::Vue;
+use crate::debit::{Point, Vue as Vue_};
 
 pub const OPTION: &str = "--demo";
 pub const REFUS: &str = "Cette action n'existe pas dans la démonstration.";
@@ -90,6 +91,18 @@ pub fn remplir(c: &Connection) -> Result<()> {
     base::noter(c, "critique", "appareil", "Clé TV de la chambre : Débogage Android (ADB)", "La porte 5555 est ouverte à toute la maison.")?;
     base::noter(c, "attention", "appareil", "Nouvel appareil sur le réseau : Tuya Smart", &format!("Adresse 192.168.0.23, identifiant {}. S'il est à vous, donnez-lui un nom ; sinon, changez le mot de passe du Wi-Fi.", mac(23)))?;
     Ok(())
+}
+
+/// Une soirée tranquille : une vidéo en cours sur ce PC, un peu de tout dans la maison.
+pub fn debit() -> Vue_ {
+    let quand = maintenant();
+    let vague = |t: i64, n: i64| ((t * 7919 + n * 104_729) % 1000) as f64 / 1000.0;
+    let point = |t: i64, base: f64| {
+        let paquet = if t.rem_euclid(17) < 5 { 1.0 } else { 0.25 };
+        ((base * (paquet + 0.3 * vague(t, 1))) as u64, (base * (0.06 + 0.05 * vague(t, 2))) as u64)
+    };
+    let maison = (0..45).map(|i| { let t = quand / 60 - 44 + i; let (recu, envoye) = point(t, 86e6); Point { quand: t * 60, recu, envoye } }).collect();
+    Vue_ { maintenant: quand, pc: (0..120).map(|i| point(quand - 119 + i, 34e6)).collect(), maison, ligne: 1_000_000_000, par_minute: true }
 }
 
 /// Le temps passe aussi dans la maison inventée : les présents restent présents.

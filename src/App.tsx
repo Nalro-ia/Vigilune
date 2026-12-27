@@ -6,6 +6,7 @@ import {
   type Appareil, type Etat, type Evenement, type Ouverture, type Porte, type Service,
 } from "./coeur";
 import { allure, Carte, ICONES } from "./Carte";
+import { Debits } from "./Debit";
 
 type Page = "reseau" | "journal" | "parametres";
 type Agir = (action: Promise<unknown>) => void;
@@ -265,12 +266,8 @@ function Reseau({ etat, aVoir, agir, programmes }: { etat: Etat; aVoir: Porte[][
           <h1>{titre}</h1>
           <p>{detail}</p>
         </div>
-        <div className="actions">
-          <button aria-expanded={page} onClick={() => setPage(!page)}>Reconnaître un téléphone</button>
-          <BoutonScan etat={etat} agir={agir} />
-        </div>
+        <Debits />
       </header>
-      {page && <PageTelephone fermer={() => setPage(false)} />}
       {(alertes.length > 0 || autres > 0) && (
         <section className="a-traiter">
           <div className="rang">
@@ -288,9 +285,14 @@ function Reseau({ etat, aVoir, agir, programmes }: { etat: Etat; aVoir: Porte[][
           {bloques.length > 0 && chiffre("bloques", bloques, bloques.length > 1 ? "bloqués" : "bloqué")}
           <button title="Voir ces programmes" onClick={() => programmes("reseau")}><b>{exposees}</b> {exposees > 1 ? "portes ouvertes" : "porte ouverte"} sur ce PC</button>
         </div>
-        {vue === "carte" && <button className={anime ? "actif" : ""} aria-pressed={anime} onClick={() => { localStorage.setItem("anime", anime ? "non" : "oui"); setAnime(!anime); }}>Animation</button>}
-        {[["carte", "Carte"], ["liste", "Liste"]].map(([c, nom]) => <button key={c} aria-pressed={vue === c} className={vue === c ? "actif" : ""} onClick={() => voir(c)}>{nom}</button>)}
+        <div className="commandes">
+          {vue === "carte" && <button className={anime ? "actif" : ""} aria-pressed={anime} onClick={() => { localStorage.setItem("anime", anime ? "non" : "oui"); setAnime(!anime); }}>Animation</button>}
+          {[["carte", "Carte"], ["liste", "Liste"]].map(([c, nom]) => <button key={c} aria-pressed={vue === c} className={vue === c ? "actif" : ""} onClick={() => voir(c)}>{nom}</button>)}
+          <button aria-expanded={page} onClick={() => setPage(!page)}>Reconnaître un téléphone</button>
+          <BoutonScan etat={etat} agir={agir} />
+        </div>
       </div>
+      {page && <PageTelephone fermer={() => setPage(false)} />}
       {etat.appareils.length === 0 && etat.reseau && <p className="vide">La première recherche prend quelques secondes.</p>}
       {vue === "carte" && etat.appareils.length > 0 && (
         <section className="vue-carte">

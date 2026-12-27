@@ -13,6 +13,7 @@
 ## Ce qu'elle fait
 
 - **Carte vivante** : chaque appareil relié à la box, en ligne ou non, et une alerte à chaque nouvel arrivant.
+- **Débit en direct** : ce qui passe par ce PC, chaque seconde, et par toute la maison quand la box le dit. Vigilune lit des compteurs : ce n'est pas un test de vitesse, rien n'est téléchargé.
 - **« C'est quoi, cet appareil ? »** : marque, nom, indices, et un pas à pas pour le reconnaître.
 - **Examen quotidien** : 40 portes risquées testées sur chaque appareil. Elle frappe, elle n'entre pas, et n'essaie aucun mot de passe.
 - **Programmes de ce PC** : lesquels sont joignables, lesquels parlent avec Internet, signature vérifiée, conseil pour chacun. Les alertes disent qui a lancé le programme et, si Windows s'en souvient, quel site il contacte.
@@ -26,7 +27,7 @@
 
 ## Installer
 
-1. Téléchargez **`Vigilune_2.4.0_x64-setup.exe`** dans la [dernière version](https://github.com/Nalro-ia/Vigilune/releases/latest).
+1. Téléchargez **`Vigilune_2.5.0_x64-setup.exe`** dans la [dernière version](https://github.com/Nalro-ia/Vigilune/releases/latest).
 2. Windows peut afficher « Windows a protégé votre ordinateur » : l'installeur n'est pas signé par un certificat payant. Cliquez sur **Informations complémentaires**, puis **Exécuter quand même**.
 3. Au premier lancement, répondez à « Êtes-vous chez vous ? ». La première journée est un apprentissage : les appareils trouvés sont ajoutés sans alerte.
 
@@ -41,6 +42,7 @@ Avant de désinstaller, débloquez ce que vous aviez bloqué : les blocages sont
 | Appareils, alertes, examen, programmes | oui | oui | oui | oui |
 | Portes ouvertes à Internet | toutes | toutes | toutes | celles demandées par UPnP |
 | Appareils en veille | oui | oui | oui | non |
+| Débit de toute la maison | moyenne par minute | en direct | non | non |
 | Qualité du Wi-Fi | oui | non | oui | non |
 | Bloquer un appareil | oui | oui | oui | Vigilune explique comment faire |
 | Accès à donner | mot de passe de la box | à accepter sur l'écran de la Freebox | mot de passe de la box | aucun |
@@ -85,6 +87,7 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 | `systeme.rs`, `veille.rs`, `connaissances.rs`, `origine.rs` | programmes du PC, règles d'alerte, explications, qui les a lancés |
 | `boitier.rs` | reconnaît la box et lui parle, quelle que soit sa marque |
 | `bbox.rs`, `freebox.rs`, `livebox.rs`, `igd.rs` | la Bbox, la Freebox, la Livebox, les autres (UPnP) |
+| `debit.rs` | le débit du PC et de la maison |
 | `parefeu.rs` | le pare-feu de Windows |
 | `demo.rs` | la maison inventée |
 

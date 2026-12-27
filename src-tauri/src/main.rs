@@ -6,6 +6,7 @@ mod bbox;
 mod boitier;
 mod coffre;
 mod connaissances;
+mod debit;
 mod demo;
 mod distributeur;
 mod examen;
@@ -36,6 +37,8 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 const PAUSE_VEILLE: Duration = Duration::from_secs(2);
+const PAUSE_DEBIT: Duration = Duration::from_secs(1);
+const PAUSE_DEBIT_BOX: Duration = Duration::from_secs(10);
 const PAUSE_SCAN: Duration = Duration::from_secs(60);
 const PAUSE_PRESENTATION: Duration = Duration::from_secs(600);
 const PAUSE_DISTRIBUTEUR: Duration = Duration::from_secs(300);
@@ -72,6 +75,7 @@ struct Vigilune {
     erreur: Mutex<String>,
     page: Mutex<Option<page::Page>>,
     boitier: boitier::Boitier,
+    debit: Mutex<debit::Releve>,
     /// Les programmes coupés par le pare-feu de Windows, en minuscules.
     bloques: RwLock<HashSet<String>>,
 }
@@ -391,6 +395,23 @@ fn boucle_appareils(app: AppHandle, s: Partage) {
 }
 
 /// Les listes d'adresses dangereuses, relues au démarrage puis renouvelées chaque jour.
+/// La box répond parfois lentement : elle a sa propre boucle, pour ne pas retarder les relevés de ce PC.
+fn boucle_debit_box(s: Partage) {
+    loop {
+        let reseau = s.cle_reseau();
+        let mesure = if reseau.is_empty() { None } else { s.boitier.debit() };
+        s.debit.lock().unwrap_or_else(|e| e.into_inner()).noter_maison(&reseau, mesure, base::maintenant());
+        std::thread::sleep(PAUSE_DEBIT_BOX);
+    }
+}
+
+fn boucle_debit_pc(s: Partage) {
+    loop {
+        s.debit.lock().unwrap_or_else(|e| e.into_inner()).noter_pc(debit::compteurs(), Instant::now());
+        std::thread::sleep(PAUSE_DEBIT);
+    }
+}
+
 fn boucle_listes(app: AppHandle, s: Partage) {
     let dossier = s.dossier.join("listes");
     let charger = || {
@@ -525,6 +546,11 @@ fn etat(s: State<Partage>) -> Result<Value, String> {
         "erreur": erreur,
         "dossier": if s.demo { "%LOCALAPPDATA%\\Vigilune".into() } else { s.dossier.display().to_string() },
     }))
+}
+
+#[tauri::command]
+fn debit(s: State<Partage>) -> debit::Vue {
+    if s.demo { demo::debit() } else { s.debit.lock().unwrap_or_else(|e| e.into_inner()).vue(base::maintenant()) }
 }
 
 #[tauri::command(async)]
@@ -805,7 +831,7 @@ fn main() {
                 .with_filename(fichier_fenetre)
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![etat, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme])
+        .invoke_handler(tauri::generate_handler![etat, debit, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme])
         .setup(move |app| {
             reprise?;
             std::fs::create_dir_all(&dossier)?;
@@ -833,6 +859,7 @@ fn main() {
                 erreur: Mutex::new(String::new()),
                 page: Mutex::new(None),
                 boitier: boitier::Boitier::new(),
+                debit: Mutex::new(debit::Releve::default()),
                 bloques: RwLock::new(if demo { HashSet::new() } else { parefeu::bloques() }),
             });
             app.manage(s.clone());
@@ -884,6 +911,9 @@ fn main() {
             std::thread::spawn(move || boucle_examen(b, partage));
             let (b, partage) = (app.handle().clone(), s.clone());
             std::thread::spawn(move || boucle_listes(b, partage));
+            let (b, c) = (s.clone(), s.clone());
+            std::thread::spawn(move || boucle_debit_pc(b));
+            std::thread::spawn(move || boucle_debit_box(c));
             std::thread::spawn(move || boucle_appareils(a, s));
             Ok(())
         })

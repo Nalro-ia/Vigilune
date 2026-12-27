@@ -10,6 +10,7 @@ use serde_json::Value;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::coffre;
+use crate::debit::Mesure;
 
 const NOM: &str = "mabbox.bytel.fr";
 const COFFRE: &str = "Bbox";
@@ -264,6 +265,14 @@ impl Bbox {
         // Une réponse manquante ne doit pas passer pour une porte refermée.
         let (nat, upnp, dmz) = (self.lire_ok("nat/rules").ok()?, self.lire_ok("upnp/igd/rules").ok()?, self.lire_ok("nat/dmz").ok()?);
         Some(lire_ouvertures(&nat, &upnp, &dmz))
+    }
+
+    /// Lisible sans mot de passe. La Bbox refait ce calcul une fois par minute : c'est une moyenne.
+    pub fn debit(&self) -> Option<Mesure> {
+        if !self.vue().pilotable {
+            return None;
+        }
+        lire_debit(&self.lire_ok("wan/ip/stats").ok()?)
     }
 
     /// Pose une question à la box en ouvrant la session s'il le faut, une seule fois.
@@ -609,6 +618,17 @@ pub fn nombre(v: &Value) -> f64 {
     v.as_f64().or_else(|| texte(v).trim().parse().ok()).unwrap_or(0.0)
 }
 
+fn lire_debit(v: &Value) -> Option<Mesure> {
+    let s = &v[0]["wan"]["ip"]["stats"];
+    let (recu, envoye) = (&s["rx"], &s["tx"]);
+    if recu["bandwidth"].is_null() || recu["bytes"].is_null() {
+        return None;
+    }
+    // La box compte en kilobits par seconde.
+    let bits = |v: &Value| (nombre(v) * 1000.0) as u64;
+    Some(Mesure { recu: bits(&recu["bandwidth"]), envoye: bits(&envoye["bandwidth"]), ligne: bits(&recu["maxBandwidth"]), total: Some((nombre(&recu["bytes"]) as u64, nombre(&envoye["bytes"]) as u64)) })
+}
+
 fn lire_wifi(h: &Value, lien: &str) -> Option<Wifi> {
     // Un appareil récent peut utiliser plusieurs bandes à la fois : on garde celle qu'il capte le mieux.
     std::iter::once(&h["wireless"])
@@ -646,6 +666,13 @@ fn lien(brut: &str) -> &'static str {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn debit_de_la_box() {
+        let v = serde_json::json!([{ "wan": { "ip": { "stats": { "rx": { "bytes": "7006236800871", "bandwidth": 369, "maxBandwidth": 1000000 }, "tx": { "bytes": "297814756962", "bandwidth": 363 } } } } }]);
+        assert_eq!(lire_debit(&v), Some(Mesure { recu: 369_000, envoye: 363_000, ligne: 1_000_000_000, total: Some((7006236800871, 297814756962)) }));
+        assert_eq!(lire_debit(&Value::Null), None, "une box muette n'est pas une maison à l'arrêt");
+    }
 
     #[test]
     fn portes_de_la_box() {

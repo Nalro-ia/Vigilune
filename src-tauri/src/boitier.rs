@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::bbox::{verrou, Avant, Bbox, Hote, Ouverture, Vue};
+use crate::debit::Mesure;
 use crate::{freebox::Freebox, igd, livebox::Livebox};
 
 /// Une box inconnue est réinterrogée de temps en temps : elle démarrait peut-être.
@@ -118,6 +119,15 @@ impl Boitier {
         v.connectee = r.is_ok();
         v.message = r.as_ref().err().cloned().unwrap_or_default();
         r.ok()
+    }
+
+    /// Ce qui passe entre la maison et Internet, sur les box qui le disent.
+    pub fn debit(&self) -> Option<Mesure> {
+        match self.genre().as_str() {
+            "bbox" => self.bbox.debit(),
+            "freebox" if self.freebox.connue() => self.freebox.debit(),
+            _ => None,
+        }
     }
 
     /// Les appareils coupés en ce moment. `a_verifier` : la Livebox répond un appareil à la fois.

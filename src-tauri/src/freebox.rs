@@ -9,8 +9,9 @@ use serde_json::{json, Value};
 use ureq::tls::{Certificate, RootCerts, TlsConfig, TlsProvider};
 use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_HMAC_SHA1_ALG_HANDLE};
 
-use crate::bbox::{liste, texte, verrou, vrai, Hote, Ouverture};
+use crate::bbox::{liste, nombre, texte, verrou, vrai, Hote, Ouverture};
 use crate::coffre;
+use crate::debit::Mesure;
 
 const COFFRE: &str = "Freebox";
 const ADRESSE: &str = "https://mafreebox.freebox.fr";
@@ -202,6 +203,12 @@ impl Freebox {
         Ok(lire_ouvertures(&self.lire("fw/redir/")?, &self.lire("upnpigd/redir/")?, &self.lire("fw/dmz/")?))
     }
 
+    /// La Freebox donne l'instant présent, en octets par seconde.
+    pub fn debit(&self) -> Option<Mesure> {
+        let _seul = verrou(&self.changement);
+        lire_debit(&self.lire("connection/").ok()?)
+    }
+
     fn controles(&self) -> Result<Vec<Profil>, String> {
         // Sans aucun profil, la Freebox ne donne pas de liste du tout.
         let (noms, regles) = (self.lire("profile")?, self.lire("network_control")?);
@@ -323,6 +330,11 @@ fn json_de(r: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<V
     serde_json::from_str(&t).map_err(|_| format!("réponse illisible, code {}", r.status().as_u16()))
 }
 
+fn lire_debit(v: &Value) -> Option<Mesure> {
+    let bits = |v: &Value| (nombre(v) * 8.0) as u64;
+    (!v["rate_down"].is_null()).then(|| Mesure { recu: bits(&v["rate_down"]), envoye: bits(&v["rate_up"]), ligne: nombre(&v["bandwidth_down"]) as u64, total: None })
+}
+
 fn lire_hotes(v: &Value, coupes: &[String]) -> Vec<Hote> {
     liste(v)
         .iter()
@@ -385,6 +397,14 @@ mod tests {
         assert_eq!(racines().len(), 2);
         // Exemple de la norme RFC 2202.
         assert_eq!(hmac_sha1("Jefe", "what do ya want for nothing?").unwrap(), "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79");
+    }
+
+    #[test]
+    fn debit_freebox() {
+        // Débit en octets par seconde, ligne en bits par seconde.
+        let v = json!({"rate_down":1_250_000,"rate_up":2500,"bandwidth_down":1_000_000_000,"bandwidth_up":600_000_000,"state":"up"});
+        assert_eq!(lire_debit(&v), Some(Mesure { recu: 10_000_000, envoye: 20_000, ligne: 1_000_000_000, total: None }));
+        assert_eq!(lire_debit(&Value::Null), None);
     }
 
     #[test]
