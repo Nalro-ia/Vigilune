@@ -38,7 +38,7 @@ export interface Etat {
 }
 
 /** En bits par seconde : reçu, envoyé. */
-export interface Debit { maintenant: number; pc: [number, number][]; maison: { quand: number; recu: number; envoye: number }[]; ligne: number; par_minute: boolean }
+export interface Debit { maintenant: number; pc: [number, number][]; maison: { quand: number; recu: number; envoye: number }[]; ligne: number; suivie: boolean | null; par_minute: boolean }
 export const lireDebit = () => invoke<Debit>("debit");
 export const lireEtat = () => invoke<Etat>("etat");
 export const sonder = (mac: string) => invoke<boolean>("sonder", { mac });

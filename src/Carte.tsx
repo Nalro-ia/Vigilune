@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { nomAppareil, wifi, type Appareil, type Etat } from "./coeur";
-import { preparerPoints, TRANCHES } from "./points";
+import { TRANCHES, type Vue } from "./points";
 
 /** Couleurs de la carte, en rouge, vert, bleu. */
 const TEINTES = { connu: "61,214,140", a_identifier: "240,178,74", surveille: "196,150,255", bloque: "255,112,112", absent: "110,124,142", noyau: "96,214,232", reseau: "92,158,255" };
@@ -63,6 +63,8 @@ interface Neurone {
 interface Vie {
   /** Secondes avant que le nerf commence à pousser, puis sa longueur de 0 à 1. */
   attente: number; pousse: number; duree: number; touche: boolean;
+  /** Déjà là quand la carte s'est ouverte : il se montre tout de suite, à sa place. */
+  ouverture: boolean;
   /** 1 en ligne, 0 parti : la lumière s'éteint en douceur. */
   presence: number; couleur: number[]; eclat: number;
   /** 1 d'habitude ; presque 0 pendant que d'autres appareils brillent. */
@@ -84,9 +86,9 @@ function placer(etat: Etat, enLigne: (a: Appareil) => boolean, avant: Map<string
       phase: r() * 6.28, courbe: (r() - 0.5) * 0.5, vitesse: cable ? 0.5 : 0.14 + Math.min(a.debit, 1000) / 3600,
       branches: Array.from({ length: 9 }, (_, i) => ({ t: 0.2 + (i / 9) * 0.68 + r() * 0.06, cote: r() < 0.5 ? -1 : 1, long: 18 + r() * 30 })),
       x: NaN, y: NaN,
-      // À l'ouverture, les nerfs poussent un par un, les nouveaux en dernier. Ensuite, un arrivant prend son temps.
+      // À l'ouverture, tout est là en moins d'une seconde, les nouveaux en dernier. Ensuite, un arrivant prend son temps.
       vie: {
-        attente: ouverture ? 0.3 + rang++ * 0.09 + (a.nouveau ? 1.8 : 0) : 0.4, pousse: 0, duree: ouverture && !a.nouveau ? 1.1 : 2.8,
+        attente: ouverture ? Math.min(0.3, rang++ * 0.02) + (a.nouveau ? 0.5 : 0) : 0.4, pousse: 0, duree: ouverture ? (a.nouveau ? 1.2 : 0.6) : 2.8, ouverture,
         touche: false, presence: present ? 1 : 0, couleur: rvb(TEINTES[allure(a, present)]), eclat: 0, voile: 1,
       },
     };
@@ -146,8 +148,11 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
     const c = toile.current!, x = c.getContext("2d")!;
     const calme = !anime;
     // Deux tailles : la petite pour les étincelles, la grande pour les larges lueurs, qui resteraient grossières.
-    const halos = new Map(Object.values(TEINTES).map((t) => [t, [halo(t, 64), halo(t, 512)]]));
-    const points = preparerPoints(fond.current!);
+    // Chacune est faite à son premier usage : les faire toutes d'avance retardait l'ouverture.
+    const halos = new Map<string, HTMLCanvasElement>();
+    const points = new Worker(new URL("./points.worker.ts", import.meta.url), { type: "module" });
+    const surfacePoints = fond.current!.transferControlToOffscreen();
+    points.postMessage({ toile: surfacePoints }, [surfacePoints]);
     const couleurs = new Float32Array(TRANCHES * 3);
     let l = 0, h = 0, R = 0, k = 1, dpr = 1, image = 0, dernier = 0, avant = 0, radar = 0;
     let ondes: { debut: number; teinte: string; force: number }[] = [];
@@ -172,7 +177,7 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
       const r = cadre.current!.getBoundingClientRect();
       dpr = Math.min(devicePixelRatio, 2);
       [l, h] = [r.width, r.height];
-      for (const e of [c, fond.current!]) [e.width, e.height] = [Math.round(l * dpr), Math.round(h * dpr)];
+      [c.width, c.height] = [Math.round(l * dpr), Math.round(h * dpr)];
       x.setTransform(dpr, 0, 0, dpr, 0, 0);
       // Une vraie sphère, avec de la place de chaque côté pour ceux qui sortent.
       R = Math.max(120, Math.min(h / 2 - 14, l / 2 - 130));
@@ -204,10 +209,15 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
     };
     const luire = (teinte: string, px: number, py: number, r: number, force: number) => {
       x.globalAlpha = Math.max(0, Math.min(1, force));
-      x.drawImage(halos.get(teinte)![r > 32 ? 1 : 0], px - r, py - r, r * 2, r * 2);
+      const cote = r > 32 ? 256 : 64, cle = teinte + cote;
+      let image = halos.get(cle);
+      if (!image) halos.set(cle, (image = halo(teinte, cote)));
+      x.drawImage(image, px - r, py - r, r * 2, r * 2);
     };
 
     function dessiner(ms: number) {
+      // L'heure d'une image du navigateur peut précéder celle de la première, dessinée sans l'attendre.
+      ms = Math.max(ms, avant);
       const t = calme ? 0 : ms / 1000, dt = Math.min(0.1, (ms - avant) / 1000);
       avant = ms;
       const cx = l / 2, cy = h / 2, liste = neurones.current;
@@ -291,12 +301,12 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
         const [bx, by] = place(n);
         const vx = bx + Math.sin(t * 0.5 + n.phase) * d, vy = by + Math.cos(t * 0.43 + n.phase * 2) * d;
         // Un arrivant entre par le bord de la carte.
-        if (Number.isNaN(n.x)) [n.x, n.y] = calme ? [vx, vy] : [cx + (vx - cx) * 1.5, cy + (vy - cy) * 1.5];
+        if (Number.isNaN(n.x)) [n.x, n.y] = calme || vie.ouverture ? [vx, vy] : [cx + (vx - cx) * 1.5, cy + (vy - cy) * 1.5];
         const doux = glisser(n.enLigne ? 0.05 : 0.03);
         n.x += (vx - n.x) * doux;
         n.y += (vy - n.y) * doux;
         const b = boutons.current.get(n.a.mac);
-        if (b) b.style.opacity = vie.attente > 0 && !vie.touche ? "0" : efface ? "0.18" : "1";
+        if (b) b.style.opacity = vie.attente > 0 && !vie.touche && !vie.ouverture ? "0" : efface ? "0.18" : "1";
         if (b) b.style.transform = `translate(${n.x.toFixed(1)}px,${n.y.toFixed(1)}px) translate(-50%,-26px) scale(${k.toFixed(3)})`;
       }
 
@@ -320,7 +330,7 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
         }
         for (let j = 0; j < 3; j++) couleurs[i * 3 + j] += ((proche ? proche.vie.couleur[j] / 255 : 0) - couleurs[i * 3 + j]) * glisser(0.08);
       }
-      points.dessiner({ l, h, dpr, R, t: t % 3600, tour: [co, si, cp, sp], tourGrains: [Math.cos(-t * 0.05), Math.sin(-t * 0.05)], couleurs, ondes: fronts });
+      points.postMessage({ l, h, dpr, R, calme, t: t % 3600, tour: [co, si, cp, sp], tourGrains: [Math.cos(-t * 0.05), Math.sin(-t * 0.05)], couleurs, ondes: fronts } satisfies Vue);
 
       x.lineCap = "round";
       for (const s of synapses) {
@@ -485,6 +495,8 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
     const mesure = new ResizeObserver(taille);
     mesure.observe(cadre.current!);
     taille();
+    // La première image tout de suite : les appareils apparaissent avec la page.
+    dessiner(performance.now());
     image = requestAnimationFrame(boucle);
     const surface = cadre.current!;
     if (!calme) surface.addEventListener("pointermove", bouger);
@@ -493,7 +505,7 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
       cancelAnimationFrame(image);
       mesure.disconnect();
       regard.disconnect();
-      points.fermer();
+      points.terminate();
     };
   }, [anime]);
   // Avant même la prochaine image : la fiche n'apparaît jamais au mauvais endroit.
@@ -505,7 +517,7 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
       boutons.current.get(choisi)?.focus();
       choisir("");
     }}>
-      <canvas ref={fond} aria-hidden="true" />
+      <canvas key={String(anime)} ref={fond} aria-hidden="true" />
       <canvas ref={toile} aria-hidden="true" />
       <div className="noyau">
         <svg viewBox="0 0 24 24" aria-hidden="true">{ICONES.box}</svg>

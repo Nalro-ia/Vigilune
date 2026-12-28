@@ -102,7 +102,7 @@ pub fn debit() -> Vue_ {
         ((base * (paquet + 0.3 * vague(t, 1))) as u64, (base * (0.06 + 0.05 * vague(t, 2))) as u64)
     };
     let maison = (0..45).map(|i| { let t = quand / 60 - 44 + i; let (recu, envoye) = point(t, 86e6); Point { quand: t * 60, recu, envoye } }).collect();
-    Vue_ { maintenant: quand, pc: (0..120).map(|i| point(quand - 119 + i, 34e6)).collect(), maison, ligne: 1_000_000_000, par_minute: true }
+    Vue_ { maintenant: quand, pc: (0..120).map(|i| point(quand - 119 + i, 34e6)).collect(), maison, ligne: 1_000_000_000, suivie: Some(true), par_minute: true }
 }
 
 /// Le temps passe aussi dans la maison inventée : les présents restent présents.

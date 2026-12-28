@@ -165,7 +165,7 @@ code { font-family: Consolas, monospace; font-size: 13.5px; }
 .neurone:hover .rond, .neurone[aria-pressed=true] .rond { transform: scale(1.14); }
 .neurone[aria-pressed=true] .rond { background: var(--teinte); color: #07110d; }
 .neurone svg { width: 25px; }
-.neurone .nom { max-width: 116px; padding: 0 6px; overflow: hidden; border-radius: 6px; background: #070a0ecc; font-size: 12.5px; line-height: 19px; text-overflow: ellipsis; }
+.neurone .nom { max-width: 128px; padding: 0 6px; overflow: hidden; text-shadow: 0 0 2px #04070c, 0 0 4px #04070c, 0 0 7px #04070c; font-size: 12.5px; line-height: 19px; text-overflow: ellipsis; }
 .neurone.absent .nom, .neurone.absent svg { color: var(--doux); }
 .neurone:focus-visible { outline-offset: 4px; border-radius: 10px; }
 .volet { position: absolute; left: 0; top: 0; z-index: 3; width: min(348px, 100% - 24px); max-height: calc(100% - 24px); visibility: hidden; }

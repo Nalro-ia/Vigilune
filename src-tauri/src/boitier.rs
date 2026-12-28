@@ -121,6 +121,16 @@ impl Boitier {
         r.ok()
     }
 
+    /// La box dit-elle le débit de la maison ? Rien tant qu'elle n'est pas reconnue.
+    pub fn donne_debit(&self) -> Option<bool> {
+        match self.genre().as_str() {
+            "bbox" => Some(self.vue().pilotable),
+            "freebox" => Some(self.freebox.connue()),
+            "" => verrou(&self.reconnue).is_some().then_some(false),
+            _ => Some(false),
+        }
+    }
+
     /// Ce qui passe entre la maison et Internet, sur les box qui le disent.
     pub fn debit(&self) -> Option<Mesure> {
         match self.genre().as_str() {

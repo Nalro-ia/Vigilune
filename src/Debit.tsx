@@ -62,14 +62,19 @@ export function Debits() {
       document.removeEventListener("visibilitychange", lire);
     };
   }, []);
-  if (!d) return <div className="debits" />;
+  // Les deux cadres sont là dès l'ouverture. Avec une box qui ne donne rien, le second n'apparaît pas, même un instant.
+  const suivie = d?.suivie ?? null;
+  useEffect(() => {
+    if (suivie !== null) localStorage.setItem("debit-maison", suivie ? "oui" : "non");
+  }, [suivie]);
+  const maison = suivie ?? localStorage.getItem("debit-maison") !== "non";
   return (
     <div className="debits">
-      <Panneau nom="Ce PC" rythme="en direct" places={SECONDES} points={d.pc}
+      <Panneau nom="Ce PC" rythme="en direct" places={SECONDES} points={d?.pc ?? []}
         aide="Ce qui passe par ce PC, chaque seconde, sur les deux dernières minutes. Les échanges avec les autres appareils de la maison comptent aussi." />
-      {d.maison.length > 0 && (
-        <Panneau nom="Toute la maison" rythme={d.par_minute ? "chaque minute" : "en direct"} places={MINUTES} barres ligne={d.ligne} points={d.maison.map((p) => [p.recu, p.envoye])}
-          aide={`Ce qui passe entre votre box et Internet, tous appareils réunis.${d.par_minute ? " La box ne donne qu'une moyenne par minute : une barre par minute, sur une heure." : ""} C'est ce que la maison utilise, pas la vitesse maximum de la ligne.`} />
+      {maison && (
+        <Panneau nom="Toute la maison" rythme={!d?.maison.length ? "" : d.par_minute ? "chaque minute" : "en direct"} places={MINUTES} barres ligne={d?.ligne} points={(d?.maison ?? []).map((p) => [p.recu, p.envoye])}
+          aide={`Ce qui passe entre votre box et Internet, tous appareils réunis.${d?.par_minute ? " La box ne donne qu'une moyenne par minute : une barre par minute, sur une heure." : ""} C'est ce que la maison utilise, pas la vitesse maximum de la ligne.`} />
       )}
     </div>
   );

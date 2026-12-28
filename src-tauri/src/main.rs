@@ -397,11 +397,15 @@ fn boucle_appareils(app: AppHandle, s: Partage) {
 /// Les listes d'adresses dangereuses, relues au démarrage puis renouvelées chaque jour.
 /// La box répond parfois lentement : elle a sa propre boucle, pour ne pas retarder les relevés de ce PC.
 fn boucle_debit_box(s: Partage) {
+    let debut = Instant::now();
+    let mut lu = false;
     loop {
         let reseau = s.cle_reseau();
         let mesure = if reseau.is_empty() { None } else { s.boitier.debit() };
         s.debit.lock().unwrap_or_else(|e| e.into_inner()).noter_maison(&reseau, mesure, base::maintenant());
-        std::thread::sleep(PAUSE_DEBIT_BOX);
+        lu |= mesure.is_some();
+        // Au démarrage, la box vient à peine d'être reconnue : le premier chiffre ne doit pas se faire attendre.
+        std::thread::sleep(if lu || debut.elapsed() > PAUSE_DEBIT_BOX { PAUSE_DEBIT_BOX } else { Duration::from_millis(500) });
     }
 }
 
@@ -550,7 +554,11 @@ fn etat(s: State<Partage>) -> Result<Value, String> {
 
 #[tauri::command]
 fn debit(s: State<Partage>) -> debit::Vue {
-    if s.demo { demo::debit() } else { s.debit.lock().unwrap_or_else(|e| e.into_inner()).vue(base::maintenant()) }
+    if s.demo {
+        return demo::debit();
+    }
+    let suivie = s.boitier.donne_debit();
+    debit::Vue { suivie, ..s.debit.lock().unwrap_or_else(|e| e.into_inner()).vue(base::maintenant()) }
 }
 
 #[tauri::command(async)]

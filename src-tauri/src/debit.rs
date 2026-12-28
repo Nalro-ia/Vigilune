@@ -50,6 +50,8 @@ pub struct Vue {
     pub pc: Vec<(u64, u64)>,
     pub maison: Vec<Point>,
     pub ligne: u64,
+    /// La box dit-elle ce débit ? Rien tant qu'elle n'est pas reconnue.
+    pub suivie: Option<bool>,
     /// La box donne une moyenne par minute, pas l'instant présent.
     pub par_minute: bool,
 }
@@ -109,6 +111,7 @@ impl Releve {
             pc: self.pc.iter().copied().collect(),
             maison: if frais { self.maison.iter().copied().collect() } else { Vec::new() },
             ligne: self.derniere.ligne,
+            suivie: None,
             par_minute: self.derniere.total.is_some(),
         }
     }

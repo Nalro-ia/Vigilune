@@ -14,6 +14,7 @@
 
 - **Carte vivante** : chaque appareil relié à la box, en ligne ou non, et une alerte à chaque nouvel arrivant.
 - **Débit en direct** : ce qui passe par ce PC, chaque seconde, et par toute la maison quand la box le dit. Vigilune lit des compteurs : ce n'est pas un test de vitesse, rien n'est téléchargé.
+- **Légère** : la carte s'affiche en une à deux secondes. Fenêtre fermée, la veille prend moins de 1 % d'un cœur du processeur (mesuré sur un PC de bureau).
 - **« C'est quoi, cet appareil ? »** : marque, nom, indices, et un pas à pas pour le reconnaître.
 - **Examen quotidien** : 40 portes risquées testées sur chaque appareil. Elle frappe, elle n'entre pas, et n'essaie aucun mot de passe.
 - **Programmes de ce PC** : lesquels sont joignables, lesquels parlent avec Internet, signature vérifiée, conseil pour chacun. Les alertes disent qui a lancé le programme et, si Windows s'en souvient, quel site il contacte.
@@ -27,7 +28,7 @@
 
 ## Installer
 
-1. Téléchargez **`Vigilune_2.5.0_x64-setup.exe`** dans la [dernière version](https://github.com/Nalro-ia/Vigilune/releases/latest).
+1. Téléchargez le fichier **`Vigilune_…_x64-setup.exe`** dans la [dernière version](https://github.com/Nalro-ia/Vigilune/releases/latest).
 2. Windows peut afficher « Windows a protégé votre ordinateur » : l'installeur n'est pas signé par un certificat payant. Cliquez sur **Informations complémentaires**, puis **Exécuter quand même**.
 3. Au premier lancement, répondez à « Êtes-vous chez vous ? ». La première journée est un apprentissage : les appareils trouvés sont ajoutés sans alerte.
 
@@ -90,6 +91,8 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 | `debit.rs` | le débit du PC et de la maison |
 | `parefeu.rs` | le pare-feu de Windows |
 | `demo.rs` | la maison inventée |
+| `src/App.tsx`, `src/Debit.tsx` | les pages, les cadres du débit |
+| `src/Carte.tsx`, `src/points.ts`, `src/points.worker.ts` | la carte vivante ; ses points sont dessinés à part, pour ne pas figer la fenêtre |
 
 Pour ajouter une box, `freebox.rs` sert de modèle : lire, prévoir, bloquer, relire pour confirmer, et tout remettre en place.
 
