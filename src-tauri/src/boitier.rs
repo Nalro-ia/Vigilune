@@ -192,6 +192,11 @@ impl Boitier {
         }
     }
 
+    /// Avant d'activer le blocage d'office : combien d'appareils la Bbox désinscrira de ses pauses au premier blocage.
+    pub fn prevoir_barrage(&self) -> Result<usize, String> {
+        if self.genre() == "bbox" { Ok(self.prevoir("")?.autres) } else { Ok(0) }
+    }
+
     pub fn bloquer(&self, mac: &str, avant: Option<&str>) -> Result<(), String> {
         match self.genre().as_str() {
             "bbox" => self.bbox.bloquer(mac, avant.and_then(|a| serde_json::from_str::<Avant>(a).ok()).as_ref()),

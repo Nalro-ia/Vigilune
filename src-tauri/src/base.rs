@@ -79,6 +79,7 @@ pub fn preparer(c: Connection) -> Result<Connection> {
         ("appareils", "mesure", NOMBRE),
         ("appareils", "examen", NOMBRE),
         ("appareils", "bloque", NOMBRE),
+        ("appareils", "auto", NOMBRE),
         ("portes", "description", TEXTE),
         ("portes", "lanceur", TEXTE),
         ("portes", "site", TEXTE),
@@ -158,6 +159,8 @@ pub struct Appareil {
     pub examen: i64,
     /// Depuis quand la box lui coupe Internet, à la demande de l'utilisateur (0 : non).
     pub bloque: i64,
+    /// Bloqué d'office à son arrivée, sans que personne l'ait demandé.
+    pub auto: bool,
 }
 
 impl Appareil {
@@ -189,7 +192,7 @@ pub fn nommer(c: &Connection, reseau: &str, mac: &str, nom: &str, genre: &str, s
 pub fn appareils(c: &Connection, reseau: &str) -> Result<Vec<Appareil>> {
     c.prepare(
         "SELECT mac, ip, nom_reseau, nom, marque, type, statut, nouveau, premiere_vue, derniere_vue, presente, modele, lien,
-                bande, signal, debit, mesure, examen, bloque
+                bande, signal, debit, mesure, examen, bloque, auto
          FROM appareils WHERE reseau = ?1",
     )?
     .query_map([reseau], |l| {
@@ -216,6 +219,7 @@ pub fn appareils(c: &Connection, reseau: &str) -> Result<Vec<Appareil>> {
             mesure: l.get(16)?,
             examen: l.get(17)?,
             bloque: l.get(18)?,
+            auto: l.get(19)?,
         };
         // La box ne se renomme pas : c'est elle qui mène à Internet, et Vigilune lui donne le nom de son opérateur.
         if reseau.ends_with(&format!(" via {}", a.ip)) {

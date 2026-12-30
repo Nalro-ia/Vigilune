@@ -45,6 +45,33 @@ unsafe fn ipv4(adresse: &SOCKET_ADDRESS) -> Option<Ipv4Addr> {
     Some(Ipv4Addr::from((*sa.cast::<SOCKADDR_IN>()).sin_addr.S_un.S_addr.to_ne_bytes()))
 }
 
+/// Toutes les cartes réseau de ce PC, même débranchées : câble et Wi-Fi ont chacun leur identifiant.
+pub fn cartes_locales() -> Vec<String> {
+    unsafe {
+        let mut taille = 32 * 1024u32;
+        for _ in 0..3 {
+            let mut tampon = vec![0u64; taille as usize / 8 + 1];
+            match GetAdaptersAddresses(AF_UNSPEC.0 as u32, GET_ADAPTERS_ADDRESSES_FLAGS(0), None, Some(tampon.as_mut_ptr().cast()), &mut taille) {
+                0 => {
+                    let mut macs = Vec::new();
+                    let mut carte = tampon.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+                    while !carte.is_null() {
+                        let c = &*carte;
+                        if c.PhysicalAddressLength == 6 {
+                            macs.push(en_mac(&c.PhysicalAddress[..6]));
+                        }
+                        carte = c.Next;
+                    }
+                    return macs;
+                }
+                111 => continue,
+                _ => break,
+            }
+        }
+        Vec::new()
+    }
+}
+
 /// Le réseau de la maison : la carte active qui a une passerelle (la box).
 pub fn reseau() -> Option<Reseau> {
     unsafe {

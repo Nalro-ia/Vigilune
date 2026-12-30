@@ -21,6 +21,7 @@
 - **Programmes de ce PC** : lesquels sont joignables, lesquels parlent avec Internet, signature vérifiée, conseil pour chacun. Une application du Microsoft Store n'est souvent pas signée elle-même : Vigilune vérifie alors la signature de son paquet, puis que le fichier est bien celui d'origine. Les alertes disent qui a lancé le programme, avec sa signature, et, si Windows s'en souvient, quel site il contacte.
 - **Pièges connus** : fausse box (ARP spoofing), second distributeur d'adresses (DHCP), contact avec un réseau dangereux connu.
 - **Bloquer et débloquer** : un programme par le pare-feu de Windows ; un appareil par la box (Bbox, Freebox ou Livebox). Toujours après votre confirmation.
+- **Nouvel appareil = bloqué**, au choix et éteint au départ : la box coupe Internet à chaque nouvel arrivant, jusqu'à ce que vous disiez « C'est à moi ». À activer dans **Ma box**.
 - **Mises à jour** : au démarrage, puis une fois par jour, Vigilune regarde si une nouvelle version est publiée et la propose. Rien ne s'installe sans votre clic, et un installeur qui n'est pas signé avec la clé du projet est refusé.
 
 | | |
@@ -52,6 +53,7 @@ Avant de désinstaller, débloquez ce que vous aviez bloqué : les blocages sont
 | Débit de toute la maison | moyenne par minute | en direct | non | non |
 | Qualité du Wi-Fi | oui | non | oui | non |
 | Bloquer un appareil | oui | oui | oui | Vigilune explique comment faire |
+| Bloquer d'office les nouveaux | oui | oui | oui | non |
 | Accès à donner | mot de passe de la box | à accepter sur l'écran de la Freebox | mot de passe de la box | aucun |
 | **Essayé sur une vraie box** | **oui** (F@st5688b) | **non**, box simulée | **non**, box simulée | **non** |
 
@@ -78,6 +80,7 @@ Vous avez une de ces box, ou un problème ? Dans Vigilune, ouvrez **Paramètres 
 - L'historique de présence a des trous quand le PC est éteint ou en veille : ils sont montrés comme « pas de relevé », jamais comme une absence. Une absence de moins de 5 minutes n'apparaît pas, et certaines box disent encore présent un appareil parti depuis peu.
 - Un téléphone à adresse privée peut revenir comme « nouveau ».
 - Un appareil bloqué n'a plus Internet, mais reste joignable dans la maison. S'il change d'adresse MAC, il échappe au blocage.
+- Le blocage d'office des nouveaux marche quand le PC est allumé, et un nouvel arrivant garde Internet une minute ou deux, le temps d'être repéré. Un téléphone de la maison qui change d'adresse privée est coupé lui aussi. Après 5 blocages d'office en 24 h, Vigilune prévient sans plus couper. Rien n'est bloqué d'office pendant la première journée, et ce qui a été débloqué n'est jamais recoupé tout seul.
 - Les ouvertures IPv6 ne sont pas lues. Un très grand réseau est limité aux 254 adresses voisines du PC.
 
 ## Pour les développeurs
@@ -103,6 +106,7 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 | `boitier.rs` | reconnaît la box et lui parle, quelle que soit sa marque |
 | `bbox.rs`, `freebox.rs`, `livebox.rs`, `igd.rs` | la Bbox, la Freebox, la Livebox, les autres (UPnP) |
 | `debit.rs` | le débit du PC et de la maison |
+| `barrage.rs` | qui bloquer d'office, et les garde-fous |
 | `presence.rs` | les heures de présence des appareils |
 | `parefeu.rs` | le pare-feu de Windows |
 | `demo.rs` | la maison inventée |

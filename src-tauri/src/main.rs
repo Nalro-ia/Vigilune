@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod appareils;
+mod barrage;
 mod base;
 mod bbox;
 mod boitier;
@@ -48,6 +49,8 @@ const PAUSE_PRESENTATION: Duration = Duration::from_secs(600);
 const PAUSE_DISTRIBUTEUR: Duration = Duration::from_secs(300);
 /// Chaque appareil est réexaminé une fois par jour, en secondes.
 const PAUSE_EXAMEN: i64 = 86_400;
+/// Un essai par recherche : la box peut être occupée, ou ne pas encore connaître l'appareil.
+const ESSAIS_BARRAGE: u32 = 3;
 
 /// Un réseau que Vigilune ne surveille pas : elle attend la réponse de l'utilisateur, ou il a dit non.
 #[derive(Clone, serde::Serialize)]
@@ -88,6 +91,8 @@ struct Vigilune {
     /// La version publiée après celle-ci, s'il y en a une.
     nouvelle: Mutex<Option<maj::Nouvelle>>,
     maj_en_cours: AtomicBool,
+    /// Un blocage, un déblocage ou une décision à la fois : le blocage d'office ne doit pas croiser un « C'est à moi ».
+    decision: Mutex<()>,
 }
 
 type Partage = Arc<Vigilune>;
@@ -146,7 +151,7 @@ impl Vigilune {
             .collect::<rusqlite::Result<_>>()?;
         let compte = |niveau: &str| portes.iter().filter(|(n, chemin)| n == niveau && !bloques.contains(&chemin.to_lowercase())).count();
         let (critiques, attentions) = (compte("critique"), compte("attention"));
-        let nouveaux: usize = c.query_row("SELECT COUNT(*) FROM appareils WHERE nouveau = 1 AND bloque = 0 AND reseau = ?1", [&reseau], |l| l.get(0))?;
+        let nouveaux: usize = c.query_row("SELECT COUNT(*) FROM appareils WHERE nouveau = 1 AND (bloque = 0 OR auto = 1) AND reseau = ?1", [&reseau], |l| l.get(0))?;
         let portes_box: usize = c.query_row("SELECT COUNT(*) FROM ouvertures WHERE nouveau = 1", [], |l| l.get(0))?;
         let intrusions: usize = c.query_row(
             "SELECT COUNT(*) FROM evenements WHERE categorie = 'intrusion' AND id > COALESCE((SELECT CAST(valeur AS INTEGER) FROM reglages WHERE cle = 'intrusions_lues'), 0)",
@@ -330,8 +335,58 @@ fn retrouver(app: &AppHandle, s: &Vigilune, r: &appareils::Reseau, connus: &[bas
     });
 }
 
+/// Le blocage d'office des nouveaux, s'il est demandé. Une seule notification par appareil : son arrivée, ou son blocage.
+fn barrer(s: &Vigilune, r: &appareils::Reseau, essais: &mut HashMap<String, u32>, alertes: &mut Vec<base::Evenement>) {
+    if !matches!(barrage::depuis(&s.base(), &r.cle), Ok(Some(_))) {
+        essais.clear();
+        return;
+    }
+    let locales = appareils::cartes_locales();
+    // Sans la liste de nos propres cartes, on risquerait de couper ce PC.
+    if locales.is_empty() {
+        return;
+    }
+    let trouver = || barrage::a_couper(&s.base(), r, &locales, base::maintenant()).unwrap_or_default();
+    for a in trouver() {
+        if essais.get(&a.mac).is_some_and(|n| *n >= ESSAIS_BARRAGE) {
+            continue;
+        }
+        let _seul = s.decision.lock().unwrap_or_else(|e| e.into_inner());
+        // La box est lente : l'utilisateur a pu décider entre-temps, ou éteindre le mode.
+        if !trouver().iter().any(|b| b.mac == a.mac) {
+            continue;
+        }
+        let quand = base::maintenant();
+        if barrage::reste(&s.base(), &r.cle, quand).unwrap_or(0) == 0 {
+            if let Ok(Some(e)) = barrage::debordement(&s.base(), &r.cle, quand) {
+                alertes.push(e);
+            }
+            break;
+        }
+        match couper(s, &a.mac, true) {
+            Ok(e) => {
+                essais.remove(&a.mac);
+                alertes.retain(|v| !(v.categorie == "appareil" && v.detail.contains(&a.mac)));
+                alertes.push(e);
+            }
+            Err(e) => {
+                let n = essais.entry(a.mac.clone()).or_default();
+                *n += 1;
+                s.retenir(&e);
+                if *n == ESSAIS_BARRAGE {
+                    let detail = format!("{e} Il a donc accès à Internet : ouvrez sa fiche pour décider.");
+                    if let Ok(e) = base::noter(&s.base(), "attention", "appareil", &format!("{} n'a pas pu être bloqué", a.nom_affiche()), &detail) {
+                        alertes.push(e);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn boucle_appareils(app: AppHandle, s: Partage) {
     let mut presentes: Option<Instant> = None;
+    let mut essais: HashMap<String, u32> = HashMap::new();
     loop {
         let demande = s.scan_demande.swap(false, Ordering::Relaxed);
         let avant = s.ailleurs.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|a| a.cle.clone());
@@ -394,8 +449,9 @@ fn boucle_appareils(app: AppHandle, s: Partage) {
                 })
             };
             match resultat {
-                Ok(alertes) => {
+                Ok(mut alertes) => {
                     s.dernier_scan.store(base::maintenant(), Ordering::Relaxed);
+                    barrer(&s, &r, &mut essais, &mut alertes);
                     prevenir(&app, &alertes);
                 }
                 Err(e) => s.signaler(e.to_string()),
@@ -546,6 +602,7 @@ fn etat(app: AppHandle, s: State<Partage>) -> Result<Value, String> {
         "ailleurs": ailleurs,
         "passerelle": s.reseau.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.passerelle.to_string()).unwrap_or_default(),
         "bloques": bloques,
+        "barrage": texte(barrage::depuis(&c, &reseau))?.is_some(),
         "ouvertures": texte(base::ouvertures(&c, &reseau))?,
         "niveau": niveau,
         "reseau": reseau,
@@ -639,7 +696,38 @@ fn definir_appareil(s: State<Partage>, mac: String, nom: String, genre: String, 
     if !["connu", "a_identifier", "surveille"].contains(&statut.as_str()) {
         return Err("Statut inconnu".into());
     }
+    let _seul = s.decision.lock().unwrap_or_else(|e| e.into_inner());
+    if statut == "connu" {
+        accueillir(&s, &mac)?;
+    }
     texte(base::nommer(&s.base(), &s.cle_reseau(), &mac, &nom, &genre, &statut))
+}
+
+/// Un appareil reconnu retrouve Internet s'il avait été coupé d'office. Un blocage voulu, lui, ne se retire qu'avec « Débloquer ».
+fn accueillir(s: &Vigilune, mac: &str) -> Result<(), String> {
+    let coupe = texte(base::appareils(&s.base(), &s.cle_reseau()))?.iter().any(|a| a.mac == mac && a.auto && a.bloque > 0);
+    if coupe { rendre(s, mac) } else { Ok(()) }
+}
+
+/// Avant d'activer le blocage d'office : est-ce possible, et combien d'appareils la box désinscrira-t-elle de ses pauses ?
+#[tauri::command(async)]
+fn prevoir_barrage(s: State<Partage>) -> Result<usize, String> {
+    let vue = s.boitier.vue();
+    if s.cle_reseau().is_empty() || !vue.pilotable {
+        return Err("Vigilune ne sait pas commander cette box.".into());
+    }
+    if !vue.connectee {
+        return Err("Connectez d'abord Vigilune à la box.".into());
+    }
+    if s.demo { Ok(0) } else { s.boitier.prevoir_barrage() }
+}
+
+#[tauri::command(async)]
+fn definir_barrage(s: State<Partage>, oui: bool) -> Result<(), String> {
+    if oui {
+        prevoir_barrage(s.clone())?;
+    }
+    texte(barrage::regler(&s.base(), &s.cle_reseau(), oui))
 }
 
 /// « Êtes-vous chez vous ? »
@@ -698,6 +786,8 @@ fn ouvrir_page(app: AppHandle, s: State<Partage>) -> Result<Value, String> {
             let de = if de.is_loopback() { r.ip } else { de };
             let mac = if de == r.ip { Some(r.mac_locale.clone()) } else { appareils::question_arp(de) };
             let mac = mac.ok_or("Vigilune n'a pas retrouvé cet appareil. Vérifiez qu'il est bien sur le Wi-Fi de la maison, puis réessayez.")?;
+            let _seul = partage.decision.lock().unwrap_or_else(|e| e.into_inner());
+            accueillir(&partage, &mac)?;
             {
                 let mut c = partage.base();
                 let t = texte(c.transaction())?;
@@ -769,32 +859,46 @@ fn prevoir_blocage(s: State<Partage>, mac: String) -> Result<usize, String> {
 
 #[tauri::command(async)]
 fn bloquer_appareil(s: State<Partage>, mac: String) -> Result<(), String> {
-    let (nom, _) = a_bloquer(&s, &mac)?;
-    let cle = s.boitier.memoire(&s.cle_reseau(), &mac);
-    let avant = if s.demo { None } else { s.boitier.prevoir(&mac)?.avant };
+    let _seul = s.decision.lock().unwrap_or_else(|e| e.into_inner());
+    couper(&s, &mac, false).map(|_| ())
+}
+
+/// `auto` : personne ne l'a demandé pour cet appareil-là, il reste donc à regarder.
+fn couper(s: &Vigilune, mac: &str, auto: bool) -> Result<base::Evenement, String> {
+    let (nom, _) = a_bloquer(s, mac)?;
+    let cle = s.boitier.memoire(&s.cle_reseau(), mac);
+    let avant = if s.demo { None } else { s.boitier.prevoir(mac)?.avant };
     if let Some(a) = &avant {
         // Écrit avant de toucher à la box : même après une panne, on saura la remettre comme avant.
         texte(base::regler(&s.base(), &cle, a))?;
     }
     if !s.demo {
-        s.boitier.bloquer(&mac, avant.as_deref())?;
+        s.boitier.bloquer(mac, avant.as_deref())?;
     }
     let c = s.base();
-    texte(c.execute("UPDATE appareils SET bloque = ?3, nouveau = 0 WHERE reseau = ?1 AND mac = ?2", params![s.cle_reseau(), mac, base::maintenant()]))?;
-    texte(base::noter(&c, "info", "appareil", &format!("{nom} : bloqué"), "La box lui coupe Internet, jour et nuit. Décision prise dans Vigilune."))?;
-    Ok(())
+    texte(c.execute("UPDATE appareils SET bloque = ?3, auto = ?4, nouveau = ?4 WHERE reseau = ?1 AND mac = ?2", params![s.cle_reseau(), mac, base::maintenant(), auto]))?;
+    texte(if auto {
+        base::noter(&c, "attention", "appareil", &format!("Nouvel appareil bloqué : {nom}"), "La box lui coupe Internet. S'il est à vous, ouvrez Vigilune et cliquez sur « C'est à moi » : il le retrouvera.")
+    } else {
+        base::noter(&c, "info", "appareil", &format!("{nom} : bloqué"), "La box lui coupe Internet, jour et nuit. Décision prise dans Vigilune.")
+    })
 }
 
 #[tauri::command(async)]
 fn debloquer_appareil(s: State<Partage>, mac: String) -> Result<(), String> {
-    let (nom, autres) = a_bloquer(&s, &mac)?;
-    let cle = s.boitier.memoire(&s.cle_reseau(), &mac);
+    let _seul = s.decision.lock().unwrap_or_else(|e| e.into_inner());
+    rendre(&s, &mac)
+}
+
+fn rendre(s: &Vigilune, mac: &str) -> Result<(), String> {
+    let (nom, autres) = a_bloquer(s, mac)?;
+    let cle = s.boitier.memoire(&s.cle_reseau(), mac);
     let avant = texte(base::reglage(&s.base(), &cle))?;
     if !s.demo {
-        s.boitier.debloquer(&mac, avant.as_deref(), autres == 0)?;
+        s.boitier.debloquer(mac, avant.as_deref(), autres == 0)?;
     }
     let c = s.base();
-    texte(c.execute("UPDATE appareils SET bloque = 0 WHERE reseau = ?1 AND mac = ?2", params![s.cle_reseau(), mac]))?;
+    texte(c.execute("UPDATE appareils SET bloque = 0, auto = 0, nouveau = 0 WHERE reseau = ?1 AND mac = ?2", params![s.cle_reseau(), mac]))?;
     texte(base::noter(&c, "info", "appareil", &format!("{nom} : débloqué"), "Il retrouve Internet. Décision prise dans Vigilune."))?;
     Ok(())
 }
@@ -847,7 +951,7 @@ fn connecter_box(s: State<Partage>, secret: String) -> Result<(), String> {
         return Err("Vigilune ne sait pas se connecter à cette box.".into());
     }
     s.boitier.connecter(&secret)?;
-    texte(base::noter(&s.base(), "info", "box", "Vigilune est connectée à la box", "Aucun réglage n'est modifié, sauf quand vous bloquez un appareil."))?;
+    texte(base::noter(&s.base(), "info", "box", "Vigilune est connectée à la box", "Aucun réglage n'est modifié, sauf pour bloquer un appareil : à votre demande, ou d'office si vous l'activez."))?;
     s.scan_demande.store(true, Ordering::Relaxed);
     Ok(())
 }
@@ -927,7 +1031,7 @@ fn main() {
                 .with_filename(fichier_fenetre)
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![etat, debit, presence, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme, empreinte, maj::chercher_maj, maj::installer_maj, maj::page_maj, rapport, enregistrer_rapport, rapport::page_problemes])
+        .invoke_handler(tauri::generate_handler![etat, prevoir_barrage, definir_barrage, debit, presence, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme, empreinte, maj::chercher_maj, maj::installer_maj, maj::page_maj, rapport, enregistrer_rapport, rapport::page_problemes])
         .setup(move |app| {
             reprise?;
             std::fs::create_dir_all(&dossier)?;
@@ -961,6 +1065,7 @@ fn main() {
                 bloques: RwLock::new(if demo { HashSet::new() } else { parefeu::bloques() }),
                 nouvelle: Mutex::new(None),
                 maj_en_cours: AtomicBool::new(false),
+                decision: Mutex::new(()),
             });
             app.manage(s.clone());
 

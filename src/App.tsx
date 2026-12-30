@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
-  accepterService, bloquerAppareil, bloquerProgramme, chercherMaj, connecterBox, definirAppareil, definirFoyer, definirPorte, empreinte, enregistrerRapport, examiner, fermerPage, installerMaj, intrusionsLues, invoke, ip, laBox, lireEtat, lireRapport, nomAppareil, oublierBox, pageMaj, pageProblemes, ouverturesLues, ouvrirPage, piste, prevoirBlocage, quand, scanner, sonder, TYPES, wifi,
+  accepterService, bloquerAppareil, bloquerProgramme, chercherMaj, connecterBox, definirAppareil, definirBarrage, definirFoyer, definirPorte, empreinte, enregistrerRapport, examiner, fermerPage, installerMaj, intrusionsLues, invoke, ip, laBox, lireEtat, lireRapport, nomAppareil, oublierBox, pageMaj, pageProblemes, ouverturesLues, ouvrirPage, piste, prevoirBarrage, prevoirBlocage, quand, scanner, sonder, TYPES, wifi,
   type Appareil, type Etat, type Evenement, type Ouverture, type Porte, type Service,
 } from "./coeur";
 import { allure, Carte, ICONES } from "./Carte";
@@ -285,7 +285,7 @@ function BoutonScan({ etat, agir, texte = "Chercher maintenant" }: { etat: Etat;
 }
 
 function Reseau({ etat, aVoir, agir, programmes }: { etat: Etat; aVoir: Porte[][]; agir: Agir; programmes: (o: Onglet) => void }) {
-  const nouveaux = etat.appareils.filter((a) => a.nouveau && !a.bloque);
+  const nouveaux = etat.appareils.filter((a) => a.nouveau && (!a.bloque || a.auto));
   const actifs = aVoir.filter(enAlerte), graves = actifs.filter((g) => g[0].niveau === "critique"), autres = actifs.length - graves.length;
   const intrusions = etat.evenements.filter((e) => e.categorie === "intrusion" && e.id > etat.intrusions_lues);
   const present = (a: Appareil) => a.derniere_vue > etat.maintenant - EN_LIGNE;
@@ -462,12 +462,24 @@ function Examen({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir }) {
 function Edition({ a, agir, fermer }: { a: Appareil; agir: Agir; fermer: () => void }) {
   const [nom, setNom] = useState(a.nom || a.nom_clair || a.presente || a.nom_reseau);
   const [genre, setGenre] = useState(a.type);
+  // Coupé d'office : le reconnaître lui rend Internet. La box est lente, et peut refuser : on attend sa réponse ici.
+  const [rendre] = useState(a.auto && a.bloque > 0);
+  const [attente, setAttente] = useState(false);
+  const [refus, setRefus] = useState("");
+  const enregistrer = () => {
+    const fait = definirAppareil(a, { nom, type: genre, statut: "connu" });
+    if (!rendre) { agir(fait); fermer(); return; }
+    setAttente(true);
+    setRefus("");
+    fait.then(() => { agir(Promise.resolve()); fermer(); }, (e) => { setRefus(String(e)); setAttente(false); });
+  };
   return (
-    <form className="edition" onSubmit={(e) => { e.preventDefault(); agir(definirAppareil(a, { nom, type: genre, statut: "connu" })); fermer(); }}>
+    <form className="edition" onSubmit={(e) => { e.preventDefault(); enregistrer(); }}>
       <label>Nom<input autoFocus value={nom} maxLength={60} placeholder="Ex. : TV du salon" onChange={(e) => setNom(e.target.value)} /></label>
       <label>Type<select value={genre} onChange={(e) => setGenre(e.target.value)}>{Object.entries(TYPES).map(([c, t]) => <option key={c} value={c}>{t}</option>)}</select></label>
-      <button className="principal" type="submit">Enregistrer</button>
-      <button type="button" onClick={fermer}>Annuler</button>
+      <button className="principal" type="submit" disabled={attente}>{attente ? "La box répond…" : rendre ? "Enregistrer et débloquer" : "Enregistrer"}</button>
+      <button type="button" disabled={attente} onClick={fermer}>Annuler</button>
+      {refus && <p className="probleme" role="alert">{refus}</p>}
     </form>
   );
 }
@@ -590,7 +602,7 @@ function Fiche({ a, etat, agir, fermer }: { a: Appareil; etat: Etat; agir: Agir;
       <div className="corps">
         {edition ? <Edition a={a} agir={agir} fermer={() => setEdition(false)} /> : aide ? inconnu : (
           <>
-            {a.bloque > 0 && <p className="a-voir"><b>Internet coupé</b> {quand(a.bloque, etat.maintenant)}, à votre demande.</p>}
+            {a.bloque > 0 && <p className="a-voir"><b>Internet coupé</b> {quand(a.bloque, etat.maintenant)}, {a.auto ? "d'office, car c'était un nouvel appareil." : "à votre demande."}</p>}
             {!a.nom && <p>{piste(a)}</p>}
             <dl>
               <div><dt>État</dt><dd><span className={`voyant ${enLigne ? "allume" : ""}`} />{enLigne ? "En ligne" : `Vu ${quand(a.derniere_vue, etat.maintenant)}`}</dd></div>
@@ -617,7 +629,8 @@ function Fiche({ a, etat, agir, fermer }: { a: Appareil; etat: Etat; agir: Agir;
           {!box && <button className={a.statut === "connu" ? "" : "principal"} onClick={() => setEdition(true)}>{a.statut === "connu" ? "Modifier" : "C'est à moi"}</button>}
           {!moi && enLigne && <button disabled={examine(etat, a)} onClick={() => agir(examiner(a.mac))}>Examiner</button>}
           {a.statut !== "connu" && !a.bloque && !box && <button onClick={() => setAide(true)}>{PLUS}</button>}
-          {!moi && !box && (a.bloque > 0 || a.statut !== "a_identifier") && <button className={a.bloque ? "" : "danger"} onClick={() => setBlocage(true)}>{a.bloque ? "Débloquer" : "Bloquer"}</button>}
+          {a.nouveau && a.auto && a.bloque > 0 && <button onClick={() => agir(definirAppareil(a, {}))}>Garder bloqué</button>}
+        {!moi && !box && (a.bloque > 0 || a.statut !== "a_identifier") && <button className={a.bloque ? "" : "danger"} onClick={() => setBlocage(true)}>{a.bloque ? "Débloquer" : "Bloquer"}</button>}
         </footer>
       )}
     </article>
@@ -653,6 +666,7 @@ function LigneAppareil({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir 
           {" · "}{enLigne ? `en ligne${a.lien ? (a.lien === "câble" ? " par câble" : " en Wi-Fi") : ""}` : `vu ${quand(a.derniere_vue, etat.maintenant)}`}
         </p>
         <p className="technique">{a.ip} · {a.mac}{(a.marque || !box) && ` · ${a.marque || "marque masquée"}`} · découvert {quand(a.premiere_vue, etat.maintenant)}</p>
+        {a.auto && a.bloque > 0 && <p className="a-voir"><b>Internet coupé d'office</b> {quand(a.bloque, etat.maintenant)}, car c'est un nouvel appareil. S'il est à vous, « C'est à moi » le lui rend.</p>}
         {!moi && <Examen a={a} etat={etat} agir={agir} />}
         {aide && <Inconnu a={a} etat={etat} agir={agir} direct={direct} setDirect={setDirect} aMoi={() => { setAide(false); setEdition(true); }} bloquer={() => setBlocage(true)} fermer={() => setAide(false)} />}
         {blocage && <BlocageAppareil a={a} etat={etat} agir={agir} fermer={() => { setBlocage(false); setAide(false); }} />}
@@ -661,6 +675,7 @@ function LigneAppareil({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir 
         {!box && <button className={a.statut === "connu" ? "" : "principal"} onClick={() => setEdition(true)}>{a.statut === "connu" ? "Modifier" : "C'est à moi"}</button>}
         {!moi && enLigne && <button disabled={examine(etat, a)} onClick={() => agir(examiner(a.mac))}>Examiner</button>}
         {a.statut !== "connu" && !a.bloque && !box && <button aria-expanded={aide} onClick={() => setAide(!aide)}>{PLUS}</button>}
+        {a.nouveau && a.auto && a.bloque > 0 && <button onClick={() => agir(definirAppareil(a, {}))}>Garder bloqué</button>}
         {!moi && !box && (a.bloque > 0 || a.statut !== "a_identifier") && <button className={a.bloque ? "" : "danger"} onClick={() => setBlocage(true)}>{a.bloque ? "Débloquer" : "Bloquer"}</button>}
       </div>
     </li>
@@ -898,7 +913,7 @@ function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
   const actives = ouvertures.filter((o) => o.active);
   const eteintes = ouvertures.filter((o) => !o.active);
   return (
-    <Partie id="box" titre="Ma box" note={box.pilotable ? `${nomBox(box)}${box.version ? `, version ${box.version}` : ""}. Vigilune la lit, et n'y change rien sauf quand vous bloquez un appareil.` : `${box.modele || (boitier ? nomAppareil(boitier) : "Box Internet")}. Vigilune la lit sans rien y changer.`}>
+    <Partie id="box" titre="Ma box" note={box.pilotable ? `${nomBox(box)}${box.version ? `, version ${box.version}` : ""}. Vigilune la lit, et n'y change rien, sauf pour bloquer un appareil.` : `${box.modele || (boitier ? nomAppareil(boitier) : "Box Internet")}. Vigilune la lit sans rien y changer.`}>
       {box.connectee && <MesureWifi etat={etat} agir={agir} />}
       <section>
         <div className="rang">
@@ -915,6 +930,8 @@ function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
           <ul className="liste">{eteintes.map((o) => <LigneOuverture key={o.cle} o={o} etat={etat} />)}</ul>
         </section>
       )}
+
+      {box.pilotable && (box.connectee || etat.barrage) && <Barrage etat={etat} agir={agir} />}
 
       {box.pilotable && <section className="reglage">
         <h3>Accès à la box</h3>
@@ -937,6 +954,48 @@ function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
         )}
       </section>}
     </Partie>
+  );
+}
+
+/** « Nouvel appareil = bloqué ». Éteint au départ, et expliqué avant d'être allumé. */
+function Barrage({ etat, agir }: { etat: Etat; agir: Agir }) {
+  const [demande, setDemande] = useState(false);
+  const [autres, setAutres] = useState<number | null>(null);
+  const [refus, setRefus] = useState("");
+  const ouvrir = () => {
+    setAutres(null);
+    setRefus("");
+    setDemande(true);
+    prevoirBarrage().then(setAutres, (e) => setRefus(String(e)));
+  };
+  const apprend = etat.fin_apprentissage > etat.maintenant;
+  return (
+    <section className="reglage">
+      <label>
+        <input type="checkbox" checked={etat.barrage} onChange={(e) => (e.target.checked ? ouvrir() : agir(definirBarrage(false)))} />
+        <span><strong>Bloquer les nouveaux appareils</strong><small>La box coupe Internet à chaque nouvel arrivant, jusqu'à ce que vous disiez « C'est à moi ».</small></span>
+      </label>
+      {etat.barrage && !etat.box.connectee && <p className="probleme" role="alert">En panne : Vigilune n'est plus connectée à la box. Les nouveaux appareils ne sont pas bloqués.</p>}
+      {etat.barrage && apprend && <p className="note">Commence après la première journée, {quand(etat.fin_apprentissage, etat.fin_apprentissage + 9e4)}.</p>}
+      {demande && (
+        <Confirmer titre="Bloquer les nouveaux appareils ?" oui={autres !== null ? "Activer" : undefined} fermer={() => setDemande(false)}
+          faire={async () => { await definirBarrage(true); agir(Promise.resolve()); }}>
+          {refus ? <p className="probleme" role="alert">{refus}</p> : (
+            <>
+              <ul>
+                <li>Un invité, une nouvelle TV ou un téléphone qui change d'adresse privée n'aura pas Internet tant que vous ne l'aurez pas accepté <b>sur ce PC</b>.</li>
+                <li>Les appareils déjà vus ne changent pas, même ceux à identifier.</li>
+                <li>Cela marche quand ce PC est allumé. Un nouvel arrivant garde Internet une minute ou deux, le temps d'être repéré.</li>
+                <li>Après 5 blocages d'office en 24 h, Vigilune prévient sans plus couper.</li>
+                {!!autres && <li>{autres > 1 ? `${autres} appareils sont inscrits` : "Un appareil est inscrit"} aux « Pauses Internet » de la box, sans pause en service. Au premier blocage, Vigilune les en retirera pour ne pas les couper aussi, et les remettra au dernier déblocage.</li>}
+              </ul>
+              {ESSAI.includes(etat.box.genre) && <p>Cette box n'a pas encore été essayée en vrai, seulement simulée.</p>}
+              {autres === null && <p role="status">Je vérifie auprès de la box…</p>}
+            </>
+          )}
+        </Confirmer>
+      )}
+    </section>
   );
 }
 
@@ -1049,7 +1108,7 @@ function Parametres({ etat, setErreur }: { etat: Etat; setErreur: (e: string) =>
         <h2>Ce que Vigilune voit</h2>
         <p>Tous les programmes de ce PC, et la présence de chaque appareil branché à la maison. Elle ne voit pas ce que votre TV ou vos téléphones échangent avec Internet.</p>
         <p>Une fois par jour, elle frappe à {etat.portes_testees} portes de chaque appareil pour voir lesquelles s'ouvrent. Elle n'entre pas, n'essaie aucun mot de passe et ne change rien.</p>
-        <p>Elle ne bloque jamais rien toute seule. Un appareil est coupé par la box (Bbox, Freebox ou Livebox), un programme par le pare-feu de Windows, toujours après votre confirmation.</p>
+        <p>{etat.barrage ? "À votre demande, elle bloque d'office les nouveaux appareils de la maison. Tout le reste attend votre confirmation." : "Elle ne bloque rien sans votre confirmation, sauf si vous lui demandez de bloquer d'office les nouveaux appareils, dans « Ma box »."} Un appareil est coupé par la box (Bbox, Freebox ou Livebox), un programme par le pare-feu de Windows.</p>
         <p>{etat.listes.nombre > 0 ? `Elle compare les connexions de ce PC à ${etat.listes.nombre.toLocaleString("fr-FR")} réseaux dangereux connus.` : "La liste des réseaux dangereux n'est pas encore téléchargée."} Cette liste vient de <b>Spamhaus DROP</b> et d'<b>abuse.ch</b> ; elle est téléchargée une fois par jour{etat.listes.quand > 0 && `, la dernière ${quand(etat.listes.quand, etat.maintenant)}`}. La comparaison se fait sur ce PC.</p>
         <p>Une connexion de moins de 2 secondes peut lui échapper.</p>
       </section>

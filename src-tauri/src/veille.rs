@@ -389,7 +389,8 @@ pub fn verifier_blocages(c: &Connection, reseau: &str, coupes: &[String]) -> Res
         if coupe == (a.bloque > 0) || (!coupe && a.bloque > maintenant() - 120) {
             continue;
         }
-        c.execute("UPDATE appareils SET bloque = ?3 WHERE reseau = ?1 AND mac = ?2", params![reseau, a.mac, if coupe { maintenant() } else { 0 }])?;
+        // Coupé d'office puis rendu depuis la box : la marque reste, pour ne pas le recouper.
+        c.execute("UPDATE appareils SET bloque = ?3, auto = CASE WHEN ?3 > 0 THEN 0 ELSE auto END WHERE reseau = ?1 AND mac = ?2", params![reseau, a.mac, if coupe { maintenant() } else { 0 }])?;
         let nom = a.nom_affiche();
         alertes.push(if coupe {
             base::noter(c, "attention", "appareil", &format!("{nom} est bloqué"), "La box lui coupe Internet. Pour le lui rendre, ouvrez sa fiche et cliquez sur « Débloquer ».")?

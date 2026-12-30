@@ -25,6 +25,8 @@ export interface Appareil {
   bande: string; signal: number; debit: number; mesure: number; examen: number;
   /** Depuis quand la box lui coupe Internet (0 : non). */
   bloque: number;
+  /** Coupé d'office à son arrivée : personne ne l'a encore demandé pour lui. */
+  auto: boolean;
 }
 /** Une porte ouverte sur un appareil de la maison. */
 export interface Service { mac: string; port: number; nom: string; quoi: string; niveau: Niveau; conseil: string; accepte: boolean; premiere_vue: number }
@@ -46,6 +48,8 @@ export interface Etat {
   /** Un réseau pas (encore) surveillé : l'utilisateur doit dire s'il est chez lui. */
   ailleurs: { nom: string; refuse: boolean } | null;
   box: { presente: boolean; genre: "" | "bbox" | "freebox" | "livebox" | "demo"; pilotable: boolean; complete: boolean; lisible: boolean; modele: string; version: string; connectee: boolean; message: string }; ouvertures: Ouverture[];
+  /** Les nouveaux appareils sont bloqués d'office. */
+  barrage: boolean;
   niveau: "calme" | "attention" | "critique"; reseau: string; ce_pc: string; maintenant: number;
   dernier_passage: number; dernier_scan: number; scan_en_cours: boolean; fin_apprentissage: number;
   services: Service[]; portes_testees: number; examen_en_cours: string; examens_demandes: string[]; distributeurs: { quand: number; liste: string[] }; listes: { quand: number; nombre: number };
@@ -79,6 +83,8 @@ export const definirPorte = (cle: string, statut: Porte["statut"]) => invoke("de
 export const definirAppareil = (a: Appareil, m: Partial<Pick<Appareil, "nom" | "type" | "statut">>) =>
   invoke("definir_appareil", { mac: a.mac, nom: m.nom ?? a.nom, genre: m.type ?? a.type, statut: m.statut ?? a.statut });
 
+export const prevoirBarrage = () => invoke<number>("prevoir_barrage");
+export const definirBarrage = (oui: boolean) => invoke("definir_barrage", { oui });
 export const prevoirBlocage = (mac: string) => invoke<number>("prevoir_blocage", { mac });
 export const bloquerAppareil = (mac: string, oui: boolean) => invoke(oui ? "bloquer_appareil" : "debloquer_appareil", { mac });
 export const bloquerProgramme = (chemin: string, bloquer: boolean) => invoke("bloquer_programme", { chemin, bloquer });
