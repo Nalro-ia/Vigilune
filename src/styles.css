@@ -45,12 +45,14 @@ nav button.parametres { margin-top: auto; }
 .pastille { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: 11px; background: var(--trait); color: var(--texte); font-size: 12px; line-height: 20px; text-align: center; }
 .pastille.attention { background: var(--orange); color: #1c1203; }
 .pastille.critique { background: var(--rouge); color: #2a0505; }
-.pied { display: grid; gap: 3px; margin-top: 10px; padding: 12px 10px 0; border-top: 1px solid #ffffff10; color: var(--doux); font-size: 12.5px; }
-.pied p { display: flex; align-items: center; gap: 8px; }
-.pied .voyant { width: 9px; height: 9px; }
-.pied .lien { display: inline; width: fit-content; padding: 0; color: var(--doux); font-size: 12.5px; }
-.pied .lien:hover { color: var(--texte); }
-.pied .liens { gap: 14px; }
+/* Calé sur les boutons du menu : le voyant sous les icônes, le texte sous les noms. */
+.pied { display: grid; gap: 2px; margin-top: 10px; padding: 14px 13px 2px 44px; border-top: 1px solid #ffffff14; color: #8a95a3; font-size: 12px; line-height: 18px; }
+.pied .veille { position: relative; margin-bottom: 4px; color: var(--texte); font-size: 13.5px; }
+.pied .veille b { font-weight: 500; }
+.pied .voyant { position: absolute; left: -26px; top: 4px; width: 10px; height: 10px; margin: 0; }
+.pied .lien { display: inline; width: fit-content; padding: 0; color: inherit; font-size: inherit; line-height: inherit; text-decoration: none; }
+.pied .lien:hover { color: var(--texte); text-decoration: underline; }
+.pied .lien.maj { color: var(--vert); }
 main { overflow-y: auto; padding: 28px 32px 48px; }
 .cadre main > * { max-width: 1500px; margin-inline: auto; }
 main section { margin-top: 28px; }

@@ -88,12 +88,11 @@ export default function App() {
           );
         })}
         <footer className="pied">
-          {etat.demo && <b>Démonstration, données inventées</b>}
-          <p title="Fermer la fenêtre ne l'arrête pas : Vigilune continue près de l'horloge."><span className={`voyant ${veille ? "allume" : ""}`} />{veille ? "Veille active" : "Veille en attente"}</p>
-          <p>Vigilune {etat.version}</p>
-          {etat.nouvelle && <button className="lien" onClick={() => setPlusTard("")}>Version {etat.nouvelle.version} disponible</button>}
+          <p className="veille" title="Fermer la fenêtre ne l'arrête pas : Vigilune continue près de l'horloge."><span className={`voyant ${veille ? "allume" : ""}`} /><b>{veille ? "Veille active" : "Veille en attente"}</b></p>
+          {etat.demo && <p>Données inventées</p>}
+          {etat.nouvelle ? <button className="lien maj" onClick={() => setPlusTard("")}>Version {etat.nouvelle.version} disponible</button> : <p>Version {etat.version}</p>}
           <p>© 2026 Nalro-IA</p>
-          <p className="liens"><button className="lien" onClick={() => agir(pageProjet("licence"))}>Licence</button><button className="lien" onClick={() => agir(pageProjet("projet"))}>GitHub</button></p>
+          <p><button className="lien" onClick={() => agir(pageProjet("licence"))}>Licence</button> · <button className="lien" onClick={() => agir(pageProjet("projet"))}>GitHub</button></p>
         </footer>
       </nav>
       <main ref={contenu}>
