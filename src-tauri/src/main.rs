@@ -1037,7 +1037,7 @@ fn main() {
                 .with_filename(fichier_fenetre)
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![etat, prevoir_barrage, definir_barrage, debit, presence, journal, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme, empreinte, maj::chercher_maj, maj::installer_maj, maj::page_maj, rapport, enregistrer_rapport, rapport::page_problemes])
+        .invoke_handler(tauri::generate_handler![etat, prevoir_barrage, definir_barrage, debit, presence, journal, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme, empreinte, maj::chercher_maj, maj::installer_maj, maj::page_maj, maj::page_projet, rapport, enregistrer_rapport, rapport::page_problemes])
         .setup(move |app| {
             reprise?;
             std::fs::create_dir_all(&dossier)?;

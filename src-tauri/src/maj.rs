@@ -165,6 +165,19 @@ pub fn page_maj() {
     }
 }
 
+/// Les pages du projet, dans le navigateur. L'interface choisit un nom, jamais une adresse.
+#[tauri::command]
+pub fn page_projet(page: &str) {
+    let adresse = match page {
+        "licence" => w!("https://github.com/Nalro-ia/Vigilune/blob/main/LICENSE.md"),
+        "tiers" => w!("https://github.com/Nalro-ia/Vigilune/blob/main/TIERS.md"),
+        _ => w!("https://github.com/Nalro-ia/Vigilune"),
+    };
+    unsafe {
+        ShellExecuteW(None, w!("open"), adresse, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+    }
+}
+
 /// Appelée au démarrage.
 pub fn demarrer(app: &AppHandle, s: &Partage) {
     if vient_de_changer(s, &app.package_info().version.to_string()) {

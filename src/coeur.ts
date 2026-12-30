@@ -12,6 +12,7 @@ export const invoke = <T = unknown>(commande: string, donnees?: Record<string, u
 export const lireRapport = () => appeler<string>("rapport", { erreurs: refus });
 export const enregistrerRapport = (texte: string) => appeler<string>("enregistrer_rapport", { texte });
 export const pageProblemes = () => appeler("page_problemes");
+export const pageProjet = (page: "projet" | "licence" | "tiers") => appeler("page_projet", { page });
 
 export type Niveau = "info" | "attention" | "critique";
 
