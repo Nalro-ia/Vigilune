@@ -29,7 +29,7 @@ export interface Appareil {
   auto: boolean;
 }
 /** Une porte ouverte sur un appareil de la maison. */
-export interface Service { mac: string; port: number; nom: string; quoi: string; niveau: Niveau; conseil: string; accepte: boolean; premiere_vue: number }
+export interface Service { mac: string; port: number; nom: string; quoi: string; niveau: Niveau; conseil: string; etapes: string[]; accepte: boolean; premiere_vue: number }
 export interface Porte {
   cle: string; sens: "ecoute" | "sortie"; programme: string; chemin: string; service: string;
   signature: string; editeur: string; proto: string; port: number; adresse: string; exposee: boolean;
@@ -64,6 +64,7 @@ export const lireDebit = () => invoke<Debit>("debit");
 /** Des périodes [début, fin]. `veille` : quand Vigilune regardait ; en dehors, elle ne sait pas. */
 export interface Presence { veille: [number, number][]; present: [number, number][] }
 export const lirePresence = (mac: string) => invoke<Presence>("presence", { mac });
+export const lireJournal = (depuis: number) => invoke<Evenement[]>("journal", { depuis });
 export const chercherMaj = () => invoke<boolean>("chercher_maj");
 export const installerMaj = () => invoke("installer_maj");
 export const pageMaj = () => invoke("page_maj");
@@ -150,6 +151,16 @@ export function quand(t: number, maintenant: number): string {
   const heure = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
   if (d.toDateString() === new Date(maintenant * 1000).toDateString()) return `aujourd'hui à ${heure}`;
   return `${d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} à ${heure}`;
+}
+
+/** Depuis combien de temps, sans date. */
+export function ilya(t: number, maintenant: number): string {
+  const s = Math.max(0, maintenant - t), jours = Math.round(s / 86_400);
+  if (s < 90) return "à l'instant";
+  if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
+  if (s < 86_400) return `il y a ${Math.floor(s / 3600)} h`;
+  if (jours < 60) return `il y a ${jours} jour${jours > 1 ? "s" : ""}`;
+  return `il y a ${Math.floor(jours / 30.4)} mois`;
 }
 
 export const ip = (texte: string) => texte.split(".").reduce((n, p) => n * 256 + Number(p), 0);

@@ -10,6 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension, Result};
 use serde::Serialize;
 
 use crate::base::{self, maintenant, Evenement};
+use crate::etapes::{etapes, Cible};
 
 const PATIENCE: Duration = Duration::from_millis(1200);
 
@@ -73,6 +74,8 @@ pub struct Service {
     pub quoi: &'static str,
     pub niveau: &'static str,
     pub conseil: &'static str,
+    /// Le même conseil, pas à pas et adapté à l'appareil. Vide quand il n'y a rien à faire.
+    pub etapes: Vec<String>,
     pub accepte: bool,
     pub premiere_vue: i64,
 }
@@ -84,6 +87,11 @@ fn niveau(f: &Fiche, genre: &str) -> &'static str {
         139 | 445 if !matches!(genre, "ordinateur" | "box" | "imprimante" | "autre") => "attention",
         _ => f.3,
     }
+}
+
+/// Une porte banale ailleurs, mais étonnante ici, mérite mieux que « Rien à faire ».
+fn conseil(f: &Fiche, niveau: &str) -> &'static str {
+    if niveau != "info" && f.4 == RIEN { "C'est étonnant sur cet appareil. Si vous ne partagez pas de fichiers avec lui, coupez cette fonction dans ses réglages." } else { f.4 }
 }
 
 /// Frappe à toutes les portes de la liste, plusieurs à la fois.
@@ -143,7 +151,7 @@ pub fn enregistrer(c: &Connection, reseau: &str, mac: &str, ouvertes: &[u16]) ->
         if avant.contains(&f.0) || deja == Some(true) || (gravite == "info" && dernier == 0) {
             continue;
         }
-        let e = base::noter(c, gravite, "examen", &format!("{nom} : {}", f.1), &format!("Porte {} ouverte. {} {}", f.0, f.2, f.4))?;
+        let e = base::noter(c, gravite, "examen", &format!("{nom} : {}", f.1), &format!("Porte {} ouverte. {} {}", f.0, f.2, conseil(f, gravite)))?;
         // Au premier examen, seul le plus grave prévient : le reste attend dans la fenêtre.
         if gravite == "critique" || (gravite == "attention" && dernier > 0) {
             alertes.push(e);
@@ -158,18 +166,20 @@ pub fn enregistrer(c: &Connection, reseau: &str, mac: &str, ouvertes: &[u16]) ->
 
 pub fn services(c: &Connection, reseau: &str) -> Result<Vec<Service>> {
     let fiches: HashMap<u16, &Fiche> = PORTES.iter().map(|f| (f.0, f)).collect();
-    let lignes: Vec<(String, u16, bool, i64, String)> = c
+    let lignes: Vec<(String, u16, bool, i64, [String; 4])> = c
         .prepare(
-            "SELECT s.mac, s.port, s.accepte, s.premiere_vue, a.type FROM services s JOIN appareils a ON a.reseau = s.reseau AND a.mac = s.mac
+            "SELECT s.mac, s.port, s.accepte, s.premiere_vue, a.type, a.marque, a.modele, a.ip FROM services s JOIN appareils a ON a.reseau = s.reseau AND a.mac = s.mac
              WHERE s.reseau = ?1 AND s.ouvert = 1 ORDER BY s.port",
         )?
-        .query_map([reseau], |l| Ok((l.get(0)?, l.get(1)?, l.get(2)?, l.get(3)?, l.get(4)?)))?
+        .query_map([reseau], |l| Ok((l.get(0)?, l.get(1)?, l.get(2)?, l.get(3)?, [l.get(4)?, l.get(5)?, l.get(6)?, l.get(7)?])))?
         .collect::<Result<_>>()?;
     Ok(lignes
         .into_iter()
-        .filter_map(|(mac, port, accepte, premiere_vue, genre)| {
+        .filter_map(|(mac, port, accepte, premiere_vue, [genre, marque, modele, ip])| {
             let f = fiches.get(&port)?;
-            Some(Service { mac, port, nom: f.1, quoi: f.2, niveau: niveau(f, &genre), conseil: f.4, accepte, premiere_vue })
+            let niveau = niveau(f, &genre);
+            let etapes = if niveau == "info" { Vec::new() } else { etapes(port, &Cible { genre: &genre, marque: &marque, modele: &modele, ip: &ip }) };
+            Some(Service { mac, port, nom: f.1, quoi: f.2, niveau, conseil: conseil(f, niveau), etapes, accepte, premiere_vue })
         })
         .collect())
 }
@@ -193,6 +203,21 @@ mod tests {
     #[test]
     fn liste_sans_doublon() {
         assert!(PORTES.windows(2).all(|p| p[0].0 < p[1].0));
+    }
+
+    #[test]
+    fn chaque_risque_a_ses_etapes() {
+        for genre in ["telephone", "tablette", "ordinateur", "tv", "console", "montre", "imprimante", "objet", "box", "autre"] {
+            for f in PORTES.iter().filter(|f| niveau(f, genre) != "info") {
+                let e = etapes(f.0, &Cible { genre, marque: "", modele: "", ip: "192.168.0.9" });
+                assert!((2..=4).contains(&e.len()), "porte {} sur {genre}", f.0);
+                assert_ne!(conseil(f, niveau(f, genre)), RIEN, "porte {} sur {genre}", f.0);
+            }
+        }
+        let tele = |marque| etapes(5555, &Cible { genre: "tv", marque, modele: "", ip: "" }).concat();
+        assert!(tele("Amazon Technologies Inc.").contains("Ma Fire TV") && !tele("TCL").contains("Fire TV"));
+        // Seule la règle générale parle de « cette fonction » : toute porte risquée de la liste doit avoir son propre texte.
+        assert!(PORTES.iter().filter(|f| f.3 != "info").all(|f| !etapes(f.0, &Cible { genre: "autre", marque: "", modele: "", ip: "" }).concat().contains("Cherchez cette fonction")));
     }
 
     #[test]

@@ -322,8 +322,13 @@ pub fn ouvertures(c: &Connection, reseau: &str) -> Result<Vec<Ouverture>> {
 }
 
 pub fn evenements(c: &Connection, nombre: u32) -> Result<Vec<Evenement>> {
-    c.prepare("SELECT id, quand, niveau, categorie, titre, detail FROM evenements ORDER BY id DESC LIMIT ?1")?
-        .query_map([nombre], |l| {
+    journal(c, 0, nombre)
+}
+
+/// Les événements depuis une date, le plus récent d'abord.
+pub fn journal(c: &Connection, depuis: i64, nombre: u32) -> Result<Vec<Evenement>> {
+    c.prepare("SELECT id, quand, niveau, categorie, titre, detail FROM evenements WHERE quand >= ?1 ORDER BY id DESC LIMIT ?2")?
+        .query_map(params![depuis, nombre], |l| {
             Ok(Evenement { id: l.get(0)?, quand: l.get(1)?, niveau: l.get(2)?, categorie: l.get(3)?, titre: l.get(4)?, detail: l.get(5)? })
         })?
         .collect()
@@ -332,6 +337,17 @@ pub fn evenements(c: &Connection, nombre: u32) -> Result<Vec<Evenement>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn journal_par_periode() {
+        let c = preparer(Connection::open_in_memory().unwrap()).unwrap();
+        for quand in [100, 200, 300] {
+            c.execute("INSERT INTO evenements (quand, niveau, categorie, titre, detail) VALUES (?1, 'info', 'essai', 't', 'd')", [quand]).unwrap();
+        }
+        let dates = |depuis, nombre| journal(&c, depuis, nombre).unwrap().iter().map(|e| e.quand).collect::<Vec<_>>();
+        assert_eq!(dates(200, 10), [300, 200]);
+        assert_eq!(dates(0, 2), [300, 200], "les plus récents quand il y en a trop");
+    }
 
     #[test]
     fn historique_repris_une_seule_fois() {

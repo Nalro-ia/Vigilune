@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { listen } from "@tauri-apps/api/event";
 import {
   accepterService, bloquerAppareil, bloquerProgramme, chercherMaj, connecterBox, definirAppareil, definirBarrage, definirFoyer, definirPorte, empreinte, enregistrerRapport, examiner, fermerPage, installerMaj, intrusionsLues, invoke, ip, laBox, lireEtat, lireRapport, nomAppareil, oublierBox, pageMaj, pageProblemes, ouverturesLues, ouvrirPage, piste, prevoirBarrage, prevoirBlocage, quand, scanner, sonder, TYPES, wifi,
-  type Appareil, type Etat, type Evenement, type Ouverture, type Porte, type Service,
+  type Appareil, type Etat, type Ouverture, type Porte, type Service,
 } from "./coeur";
 import { allure, Carte, ICONES } from "./Carte";
 import { Debits } from "./Debit";
+import { Journal, LigneEvenement, Lignes } from "./Journal";
 import { Presence } from "./Presence";
 
 type Page = "accueil" | "appareils" | "programmes" | "protection" | "box" | "journal" | "parametres";
@@ -106,7 +107,7 @@ export default function App() {
         {page === "programmes" && <Programmes etat={etat} aVoir={aVoir} agir={agir} onglet={onglet} setOnglet={setOnglet} />}
         {page === "protection" && <Protection etat={etat} agir={agir} aller={setPage} />}
         {page === "box" && <MaBox etat={etat} agir={agir} />}
-        {page === "journal" && <Journal etat={etat} />}
+        {page === "journal" && <><Titre note="Tout ce qui a changé, jour par jour. Rien n'est oublié quand Vigilune s'arrête.">Journal</Titre><Journal etat={etat} /></>}
         {page === "parametres" && <Parametres etat={etat} setErreur={setErreur} />}
       </main>
     </div>
@@ -298,17 +299,6 @@ function Deplier({ nom, ouvert, changer }: { nom: string; ouvert: boolean; chang
   );
 }
 
-/** Une longue liste montre ses premières lignes ; le reste s'ouvre à la demande. */
-function Lignes<T>({ de, ligne, max = 5 }: { de: readonly T[]; ligne: (x: T) => ReactNode; max?: number }) {
-  const [tout, setTout] = useState(false);
-  return (
-    <>
-      <ul className="liste">{(tout ? de : de.slice(0, max)).map(ligne)}</ul>
-      {de.length > max && <button className="suite" aria-expanded={tout} onClick={() => setTout(!tout)}>{tout ? "Réduire" : `Voir les ${de.length}`}</button>}
-    </>
-  );
-}
-
 function BoutonScan({ etat, agir, texte = "Chercher maintenant" }: { etat: Etat; agir: Agir; texte?: string }) {
   return (
     <button className="principal" disabled={etat.scan_en_cours} onClick={() => agir(scanner())}>
@@ -361,10 +351,10 @@ function Accueil({ etat, traiter, agir, aller, programmes }: { etat: Etat; trait
   const montres = new Set(({ ligne: enLigne, identifier: aIdentifier, bloques }[montre] ?? []).map((a) => a.mac));
   // Les plus graves d'abord ; rien ne quitte cette liste sans une décision.
   const alertes: [number, string, ReactNode][] = [
-    ...intrusions.map((e): [number, string, ReactNode] => [ORDRE[e.niveau], `e${e.id}`, <LigneEvenement key={`e${e.id}`} e={e} maintenant={etat.maintenant} />]),
+    ...intrusions.map((e): [number, string, ReactNode] => [ORDRE[e.niveau], `e${e.id}`, <LigneEvenement key={`e${e.id}`} e={e} seul maintenant={etat.maintenant} />]),
     ...graves.map((g): [number, string, ReactNode] => [0, g[0].cle, <LignePorte key={g[0].cle} g={g} etat={etat} agir={agir} />]),
     ...services.map((s): [number, string, ReactNode] => [ORDRE[s.niveau], `${s.mac}${s.port}`, <LigneService key={`${s.mac}${s.port}`} s={s} etat={etat} agir={agir} />]),
-    ...nouveaux.map((a): [number, string, ReactNode] => [1, a.mac, <LigneAppareil key={a.mac} a={a} etat={etat} agir={agir} />]),
+    ...nouveaux.map((a): [number, string, ReactNode] => [1, a.mac, <LigneAppareil key={a.mac} a={a} etat={etat} agir={agir} entier />]),
   ];
   alertes.sort((a, b) => a[0] - b[0]);
   return (
@@ -429,6 +419,7 @@ function LigneService({ s, etat, agir }: { s: Service; etat: Etat; agir: Agir })
         <span className="etiquette">{s.nom}</span>
         <p className="quoi">{s.quoi}</p>
         <p><b>Que faire ?</b> {s.conseil}</p>
+        <details className="comment"><summary>Voir comment, étape par étape</summary><Etapes s={s} /></details>
         <p className="technique">Porte {s.port} ouverte{a && ` · ${a.ip}`} · vue {quand(s.premiere_vue, etat.maintenant)}</p>
       </div>
       <div className="actions">
@@ -436,6 +427,32 @@ function LigneService({ s, etat, agir }: { s: Service; etat: Etat; agir: Agir })
         <button title="Vous savez pourquoi cette porte est ouverte. Plus d'alerte pour elle." onClick={() => agir(accepterService(s, true))}>Accepter</button>
       </div>
     </li>
+  );
+}
+
+function Etapes({ s }: { s: Service }) {
+  return (
+    <>
+      <ol className="etapes">{s.etapes.map((e) => <li key={e}>{e.replaceAll("« ", "«\u00a0").replaceAll(" »", "\u00a0»")}</li>)}</ol>
+      <p className="technique">Le nom des menus peut changer un peu d'un modèle à l'autre.</p>
+    </>
+  );
+}
+
+/** Une porte à vérifier, expliquée dans la fiche : ce que c'est, quoi faire, et les deux réponses possibles. */
+function Risque({ s, agir }: { s: Service; agir: Agir }) {
+  return (
+    <div className={`risque ${s.niveau}`}>
+      <p><b>{s.nom}</b></p>
+      <p>{s.quoi}</p>
+      <p><b>Que faire ?</b></p>
+      <Etapes s={s} />
+      <div className="reponses">
+        <button className="principal" title="Vigilune regarde de nouveau. Porte refermée : l'alerte disparaît." onClick={() => agir(examiner(s.mac))}>C'est réglé, revérifier</button>
+        <button title="Vous savez pourquoi cette porte est ouverte. Plus d'alerte pour elle." onClick={() => agir(accepterService(s, true))}>Accepter</button>
+      </div>
+      <p className="technique">Porte {s.port}. « Accepter » : vous la gardez ouverte, et l'alerte s'arrête.</p>
+    </div>
   );
 }
 
@@ -490,10 +507,16 @@ function Examen({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir }) {
   if (!a.examen) return <p>{a.derniere_vue > etat.maintenant - EN_LIGNE ? "Pas encore examiné : il est connecté mais ne répond pas, sans doute en veille. Allumez son écran, puis cliquez sur « Examiner »." : "Pas encore examiné : Vigilune le fera quand il sera en ligne."}</p>;
   return (
     <>
-      {risques.length > 0 && <p className="a-voir"><b>À vérifier :</b> {nommer(risques)}</p>}
-      {normales.length > 0 && <p><b>Portes normales :</b> {nommer(normales)}</p>}
+      {risques.length > 0 && <p className="a-voir"><b>{risques.length > 1 ? `${risques.length} accès à vérifier` : "Un accès à vérifier"}</b></p>}
+      {[...risques].sort((x, y) => ORDRE[x.niveau] - ORDRE[y.niveau]).map((s) => <Risque key={s.port} s={s} agir={agir} />)}
+      {normales.length > 0 && (
+        <details className="comment">
+          <summary>{normales.length > 1 ? `${normales.length} accès normaux` : "1 accès normal"}, rien à faire</summary>
+          <ul>{normales.map((s) => <li key={s.port}><b>{s.nom}</b> (porte {s.port}) : {s.quoi}</li>)}</ul>
+        </details>
+      )}
       {acceptes.map((s) => <p key={s.port}><b>Acceptée :</b> {nommer([s])} <button className="lien" onClick={() => agir(accepterService(s, false))}>Ne plus accepter</button></p>)}
-      <p className="technique">{siens.length === 0 && "Aucune porte ouverte. "}{etat.portes_testees} portes testées {quand(a.examen, etat.maintenant)}</p>
+      <p className="technique">{siens.length === 0 && "Aucun accès ouvert, c'est parfait. "}{etat.portes_testees} portes connues testées, sans entrer. Dernier examen : {quand(a.examen, etat.maintenant)}.</p>
     </>
   );
 }
@@ -629,6 +652,14 @@ function Fiche({ a, etat, agir, fermer }: { a: Appareil; etat: Etat; agir: Agir;
   const moi = etat.ce_pc === a.mac, box = a.mac === laBox(etat)?.mac;
   const signal = a.lien !== "câble" && a.mesure > 0 ? wifi(a) : null;
   const inconnu = <Inconnu a={a} etat={etat} agir={agir} direct={direct} setDirect={setDirect} aMoi={() => { setAide(false); setEdition(true); }} bloquer={() => setBlocage(true)} fermer={() => setAide(false)} />;
+  // Un accès à vérifier passe avant tout le reste : ses étapes et ses boutons se voient sans défiler.
+  const urgent = !moi && servicesAVoir(etat).some((s) => s.mac === a.mac);
+  const securite = (
+    <section>
+      <h4>Sécurité</h4>
+      {moi ? <p>Surveillé de l'intérieur, programme par programme, dans l'onglet « Programmes ».</p> : <Examen a={a} etat={etat} agir={agir} />}
+    </section>
+  );
   return (
     <article className={`fiche ${allure(a, enLigne)}`} ref={cadre} tabIndex={-1} aria-label={nomAppareil(a)}>
       <header>
@@ -643,6 +674,7 @@ function Fiche({ a, etat, agir, fermer }: { a: Appareil; etat: Etat; agir: Agir;
         {edition ? <Edition a={a} agir={agir} fermer={() => setEdition(false)} /> : aide ? inconnu : (
           <>
             {a.bloque > 0 && <p className="a-voir"><b>Internet coupé</b> {quand(a.bloque, etat.maintenant)}, {a.auto ? "d'office, car c'était un nouvel appareil." : "à votre demande."}</p>}
+            {urgent && securite}
             {!a.nom && <p>{piste(a)}</p>}
             <dl>
               <div><dt>État</dt><dd><span className={`voyant ${enLigne ? "allume" : ""}`} />{enLigne ? "En ligne" : `Vu ${quand(a.derniere_vue, etat.maintenant)}`}</dd></div>
@@ -651,10 +683,7 @@ function Fiche({ a, etat, agir, fermer }: { a: Appareil; etat: Etat; agir: Agir;
               <div><dt>Découvert</dt><dd>{quand(a.premiere_vue, etat.maintenant)}</dd></div>
             </dl>
             {signal?.note === "faible" && <p>{signal.conseil}</p>}
-            <section>
-              <h4>Sécurité</h4>
-              {moi ? <p>Surveillé de l'intérieur, programme par programme, dans l'onglet « Programmes ».</p> : <Examen a={a} etat={etat} agir={agir} />}
-            </section>
+            {!urgent && securite}
             <section>
               <h4>Présence sur 7 jours</h4>
               <Presence mac={a.mac} maintenant={etat.maintenant} />
@@ -677,7 +706,8 @@ function Fiche({ a, etat, agir, fermer }: { a: Appareil; etat: Etat; agir: Agir;
   );
 }
 
-function LigneAppareil({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir }) {
+/** `entier` : la description s'affiche en entier même repliée. */
+function LigneAppareil({ a, etat, agir, entier = false }: { a: Appareil; etat: Etat; agir: Agir; entier?: boolean }) {
   const [ouvert, setOuvert] = useState(false);
   const [edition, setEdition] = useState(false);
   const [aide, setAide] = useState(false);
@@ -705,7 +735,7 @@ function LigneAppareil({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir 
         {a.statut === "surveille" && <span className="etiquette">Surveillé</span>}
         {a.bloque > 0 && <span className="etiquette">Bloqué</span>}
         {risques > 0 && <span className="etiquette alerte">{risques > 1 ? `${risques} portes à vérifier` : "1 porte à vérifier"}</span>}
-        <p>
+        <p className={ouvert || entier ? "" : "resume"}>
           {a.nom ? a.modele || a.marque || "Marque masquée" : piste(a)}
           {" · "}{enLigne ? `${moi ? "ce PC, " : ""}en ligne${a.lien ? (a.lien === "câble" ? " par câble" : " en Wi-Fi") : ""}` : `vu ${quand(a.derniere_vue, etat.maintenant)}`}
         </p>
@@ -917,18 +947,6 @@ function LignePorte({ g, etat, agir }: { g: Porte[]; etat: Etat; agir: Agir }) {
         {risque && p.statut !== "regle" && <button title={accepte ? "Il sera de nouveau signalé." : p.cle.includes("|par|") ? "Plus d'alerte pour lui, seulement quand il est lancé de cette façon." : "Vous connaissez ce programme. Plus d'alerte pour lui."} onClick={() => decider(accepte ? "a_verifier" : "autorise")}>{accepte ? "Ne plus accepter" : "Accepter"}</button>}
         {(p.bloque || (risque && !accepte && p.chemin && !/^[a-z]:\\windows\\/i.test(p.chemin))) && <BoutonProgramme chemin={p.chemin} nom={p.programme} bloque={p.bloque} agir={agir} />}
       </div>
-    </li>
-  );
-}
-
-function LigneEvenement({ e, maintenant }: { e: Evenement; maintenant: number }) {
-  return (
-    <li className={e.niveau}>
-      <div className="corps">
-        <strong>{e.titre}</strong>
-        <p>{e.detail}</p>
-      </div>
-      <time>{quand(e.quand, maintenant)}</time>
     </li>
   );
 }
@@ -1166,22 +1184,6 @@ function LigneOuverture({ o, etat }: { o: Ouverture; etat: Etat }) {
         <p className="technique">{o.source === "dmz" ? "Toutes les portes" : `Porte ${o.port}`} · vers {vers}</p>
       </div>
     </li>
-  );
-}
-
-function Journal({ etat }: { etat: Etat }) {
-  const [alertes, setAlertes] = useState(false);
-  const liste = etat.evenements.filter((e) => !alertes || e.niveau !== "info");
-  return (
-    <>
-      <Titre note="Les 500 derniers changements. Rien n'est oublié quand Vigilune s'arrête.">Journal</Titre>
-      <div className="filtres">
-        <button aria-pressed={!alertes} className={alertes ? "" : "actif"} onClick={() => setAlertes(false)}>Tout</button>
-        <button aria-pressed={alertes} className={alertes ? "actif" : ""} onClick={() => setAlertes(true)}>Alertes seulement</button>
-      </div>
-      {liste.length === 0 ? <p className="vide">Aucune alerte enregistrée.</p>
-        : <ul className="liste">{liste.map((e) => <LigneEvenement key={e.id} e={e} maintenant={etat.maintenant} />)}</ul>}
-    </>
   );
 }
 

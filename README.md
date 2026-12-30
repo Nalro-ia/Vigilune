@@ -18,6 +18,8 @@
 - **Légère** : la carte s'affiche en une à deux secondes. Fenêtre fermée, la veille prend moins de 1 % d'un cœur du processeur (mesuré sur un PC de bureau).
 - **« C'est quoi, cet appareil ? »** : marque, nom, indices, et un pas à pas pour le reconnaître.
 - **Examen quotidien** : 40 portes risquées testées sur chaque appareil. Elle frappe, elle n'entre pas, et n'essaie aucun mot de passe.
+- **« Que faire ? » pas à pas** : chaque accès risqué est expliqué dans la fiche de l'appareil, avec les menus à ouvrir, dans l'ordre.
+- **Journal par jour** : aujourd'hui, 7 jours, 30 jours ou tout, avec la date, l'heure, une recherche et un tri des alertes.
 - **Programmes de ce PC** : lesquels sont joignables, lesquels parlent avec Internet, signature vérifiée, conseil pour chacun. Une application du Microsoft Store n'est souvent pas signée elle-même : Vigilune vérifie alors la signature de son paquet, puis que le fichier est bien celui d'origine. Les alertes disent qui a lancé le programme, avec sa signature, et, si Windows s'en souvient, quel site il contacte.
 - **Pièges connus** : fausse box (ARP spoofing), second distributeur d'adresses (DHCP), contact avec un réseau dangereux connu.
 - **Bloquer et débloquer** : un programme par le pare-feu de Windows ; un appareil par la box (Bbox, Freebox ou Livebox). Toujours après votre confirmation.
@@ -29,6 +31,7 @@
 | ![Accueil](docs/accueil.png) | ![Fiche d'un appareil](docs/fiche.png) |
 | ![Appareils](docs/appareils.png) | ![Programmes](docs/programmes.png) |
 | ![Protection](docs/protection.png) | ![Ma box](docs/box.png) |
+| ![Que faire, pas à pas](docs/conseil.png) | ![Journal](docs/journal.png) |
 
 ## Installer
 

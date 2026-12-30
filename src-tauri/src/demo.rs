@@ -64,6 +64,18 @@ const PROGRAMMES: [Programme; 8] = [
 pub fn remplir(c: &Connection) -> Result<()> {
     let (quand, jour) = (maintenant(), 86_400);
     base::regler(c, &format!("debut|{CLE}"), &(quand - 30 * jour).to_string())?;
+    for (jours, heure, niveau, categorie, titre, detail) in [
+        (12, 19, "attention", "appareil", "Nouvel appareil sur le réseau : Téléphone d'un invité", "Adresse 192.168.0.21. S'il est à vous, donnez-lui un nom."),
+        (5, 18, "info", "appareil", "Montre de Léa est de retour", "Absente depuis 3 jours."),
+        (5, 21, "info", "programme", "steam a ouvert la porte 27036 au réseau", "Signé par Valve Corp."),
+        (2, 9, "attention", "programme", "serveur-photos a ouvert la porte 8090 au réseau", "Programme sans signature reconnue, joignable par les autres appareils si le pare-feu l'autorise."),
+        (1, 20, "info", "box", "La box a refermé la porte 9308", "« Console d'Hugo » ne s'en sert plus."),
+    ] {
+        c.execute(
+            "INSERT INTO evenements (quand, niveau, categorie, titre, detail) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![(quand + 3600) / jour * jour - 3600 - jours * jour + heure * 3600, niveau, categorie, titre, detail],
+        )?;
+    }
     base::noter(c, "info", "vigilune", "Première veille", "8 portes et programmes relevés comme point de départ.")?;
     base::noter(c, "info", "appareil", "Premier relevé de la maison", "15 appareils trouvés. Pendant 24 h, les suivants sont ajoutés sans alerte.")?;
     for (n, nom, genre, marque, statut, lien, bande, signal, debit, present) in APPAREILS {
