@@ -31,7 +31,9 @@
 
 1. Téléchargez le fichier **`Vigilune_…_x64-setup.exe`** dans la [dernière version](https://github.com/Nalro-ia/Vigilune/releases/latest).
 2. Windows peut afficher « Windows a protégé votre ordinateur » : l'installeur n'est pas signé par un certificat payant. Cliquez sur **Informations complémentaires**, puis **Exécuter quand même**.
-3. Au premier lancement, répondez à « Êtes-vous chez vous ? ». La première journée est un apprentissage : les appareils trouvés sont ajoutés sans alerte.
+3. Le pare-feu de Windows peut demander s'il faut autoriser Vigilune. Chez vous, cochez « Réseaux privés », puis **Autoriser l'accès**. Cela sert à la page « Reconnaître un téléphone », à trouver le nom des appareils et à repérer une fausse box. Si vous annulez, la carte et la surveillance des programmes marchent quand même.
+   Windows classe parfois le réseau de la maison en « public » : l'autorisation « privés » n'a alors pas d'effet. Sur un PC fixe, cochez aussi « Réseaux publics ». Sur un portable, passez plutôt votre réseau de maison en « privé » dans les paramètres de Windows.
+4. Au premier lancement, répondez à « Êtes-vous chez vous ? ». La première journée est un apprentissage : les appareils trouvés sont ajoutés sans alerte.
 
 Windows 10 ou 11 (64 bits), sans droits d'administrateur. Pour voir une maison inventée, sans rien chercher sur votre réseau, lancez `vigilune.exe --demo`.
 
