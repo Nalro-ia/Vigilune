@@ -20,6 +20,7 @@ mod page;
 mod paquet;
 mod parefeu;
 mod presentation;
+mod rapport;
 mod systeme;
 mod veille;
 
@@ -75,6 +76,9 @@ struct Vigilune {
     /// La fenêtre affiche ses premières données, ou il n'y en a pas à attendre.
     affichee: AtomicBool,
     erreur: Mutex<String>,
+    /// Les dernières erreurs, pour le rapport de problème.
+    incidents: Mutex<Vec<rapport::Incident>>,
+    lancee: Instant,
     page: Mutex<Option<page::Page>>,
     boitier: boitier::Boitier,
     debit: Mutex<debit::Releve>,
@@ -91,7 +95,13 @@ impl Vigilune {
     fn base(&self) -> MutexGuard<'_, Connection> {
         self.base.lock().unwrap_or_else(|e| e.into_inner())
     }
+    fn retenir(&self, texte: &str) {
+        rapport::retenir(&mut self.incidents.lock().unwrap_or_else(|e| e.into_inner()), texte, base::maintenant());
+    }
     fn signaler(&self, texte: String) {
+        if !texte.is_empty() {
+            self.retenir(&texte);
+        }
         *self.erreur.lock().unwrap_or_else(|e| e.into_inner()) = texte;
     }
     fn cle_reseau(&self) -> String {
@@ -559,6 +569,55 @@ fn etat(app: AppHandle, s: State<Partage>) -> Result<Value, String> {
     }))
 }
 
+/// Le rapport de problème, à relire avant de le partager. `erreurs` : les refus que la fenêtre a affichés.
+#[tauri::command(async)]
+fn rapport(app: AppHandle, s: State<Partage>, erreurs: Vec<String>) -> Result<String, String> {
+    let r = s.reseau.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let ailleurs = s.ailleurs.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let vue = s.boitier.vue();
+    let incidents = s.incidents.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let distributeurs = s.distributeurs.lock().unwrap_or_else(|e| e.into_inner()).1.len();
+    let listes = { let l = s.listes.read().unwrap_or_else(|e| e.into_inner()); (l.quand, l.nombre) };
+    let cle = r.as_ref().map(|r| r.cle.clone()).unwrap_or_default();
+    let mut prives: Vec<String> = ["USERNAME", "COMPUTERNAME"].iter().filter_map(|v| std::env::var(v).ok()).collect();
+    prives.extend(r.iter().map(|r| r.nom.clone()).chain(ailleurs.iter().map(|a| a.nom.clone())));
+    let version = app.package_info().version.to_string();
+    let c = s.base();
+    let (appareils, portes) = (texte(base::appareils(&c, &cle))?, texte(base::portes(&c))?);
+    Ok(rapport::composer(&rapport::Donnees {
+        version: &version,
+        installee: maj::installee(),
+        demo: s.demo,
+        windows: rapport::windows(),
+        depuis: s.lancee.elapsed().as_secs(),
+        maintenant: base::maintenant(),
+        reseau: r.is_some(),
+        ailleurs: ailleurs.is_some(),
+        passerelle: r.map(|r| r.passerelle.to_string()).unwrap_or_default(),
+        box_: &vue,
+        appareils: &appareils,
+        portes: &portes,
+        ouvertures: texte(base::ouvertures(&c, &cle))?.iter().filter(|o| o.active).count(),
+        distributeurs,
+        listes,
+        dernier_passage: s.dernier_passage.load(Ordering::Relaxed),
+        dernier_scan: s.dernier_scan.load(Ordering::Relaxed),
+        apprentissage: base::maintenant() < texte(veille::fin_apprentissage(&c, &cle))?,
+        incidents: &incidents,
+        affichees: &erreurs,
+        prives,
+    }))
+}
+
+/// Dans les téléchargements. La fenêtre donne le texte, jamais l'endroit ni le nom du fichier.
+#[tauri::command(async)]
+fn enregistrer_rapport(app: AppHandle, texte: String) -> Result<String, String> {
+    if texte.len() > 100_000 {
+        return Err("Ce texte est trop long.".into());
+    }
+    rapport::enregistrer(&app.path().download_dir().map_err(|e| e.to_string())?, &texte)
+}
+
 #[tauri::command]
 fn debit(s: State<Partage>) -> debit::Vue {
     if s.demo {
@@ -861,7 +920,7 @@ fn main() {
                 .with_filename(fichier_fenetre)
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![etat, debit, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme, empreinte, maj::chercher_maj, maj::installer_maj, maj::page_maj])
+        .invoke_handler(tauri::generate_handler![etat, debit, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme, empreinte, maj::chercher_maj, maj::installer_maj, maj::page_maj, rapport, enregistrer_rapport, rapport::page_problemes])
         .setup(move |app| {
             reprise?;
             std::fs::create_dir_all(&dossier)?;
@@ -887,6 +946,8 @@ fn main() {
                 listes: RwLock::new(listes::Listes::default()),
                 affichee: AtomicBool::new(discret),
                 erreur: Mutex::new(String::new()),
+                incidents: Mutex::new(Vec::new()),
+                lancee: Instant::now(),
                 page: Mutex::new(None),
                 boitier: boitier::Boitier::new(),
                 debit: Mutex::new(debit::Releve::default()),

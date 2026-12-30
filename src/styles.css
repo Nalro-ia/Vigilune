@@ -6,7 +6,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: radial-gradient(1100px 520px at 62% -8%, #14233a, transparent) var(--fond) no-repeat; color: var(--texte); }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button {
   padding: 7px 14px; border: 1px solid var(--trait); border-radius: 10px; background: var(--panneau2);
   cursor: pointer; white-space: nowrap; transition: background .12s, border-color .12s;
@@ -26,7 +26,7 @@ dialog .probleme { margin: 14px 0 0; color: var(--texte); }
 dialog .actions { margin-top: 20px; }
 .liste dialog li { display: list-item; padding: 0; border: 0; list-style: disc; }
 :focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
-input, select { padding: 7px 10px; border: 1px solid var(--trait); border-radius: 8px; background: var(--fond); }
+input, select, textarea { padding: 7px 10px; border: 1px solid var(--trait); border-radius: 8px; background: var(--fond); }
 h1, h2, p, ul, dl, dd { margin: 0; }
 h1 { font-size: 24px; line-height: 1.25; font-weight: 600; }
 h2, h3 { margin: 0; font-size: 16px; font-weight: 600; }
@@ -217,3 +217,7 @@ main .fiche section { display: grid; gap: 4px; margin: 0; padding: 10px 12px; bo
 .nouvelle { border-color: #35d48a; }
 .nouvelle .notes { white-space: pre-line; color: var(--texte); }
 .empreinte code { overflow-wrap: anywhere; user-select: text; }
+.rapport label { display: grid; gap: 6px; max-width: 68ch; margin-top: 14px; }
+.rapport textarea { resize: vertical; color: var(--texte); }
+.rapport pre { max-height: 340px; margin: 8px 0 0; padding: 12px 14px; overflow: auto; border-radius: 8px; background: var(--fond); color: var(--texte); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.rapport .commandes { justify-content: flex-start; margin: 14px 0 0; }

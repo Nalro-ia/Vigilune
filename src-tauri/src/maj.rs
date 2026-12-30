@@ -29,7 +29,7 @@ pub struct Nouvelle {
     installee: bool,
 }
 
-fn installee() -> bool {
+pub fn installee() -> bool {
     std::env::current_exe().is_ok_and(|c| c.with_file_name("uninstall.exe").is_file())
 }
 
@@ -60,7 +60,10 @@ pub fn boucle(app: AppHandle, s: Partage) {
                 TOUS_LES
             }
             Ok(false) => TOUS_LES,
-            Err(_) => REESSAYER,
+            Err(e) => {
+                s.retenir(&format!("Recherche de mise à jour : {e}"));
+                REESSAYER
+            }
         };
         std::thread::sleep(pause);
     }

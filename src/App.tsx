@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { invoke } from "@tauri-apps/api/core";
 import {
-  accepterService, bloquerAppareil, bloquerProgramme, chercherMaj, connecterBox, definirAppareil, definirFoyer, definirPorte, empreinte, examiner, fermerPage, installerMaj, intrusionsLues, ip, laBox, lireEtat, nomAppareil, oublierBox, pageMaj, ouverturesLues, ouvrirPage, piste, prevoirBlocage, quand, scanner, sonder, TYPES, wifi,
+  accepterService, bloquerAppareil, bloquerProgramme, chercherMaj, connecterBox, definirAppareil, definirFoyer, definirPorte, empreinte, enregistrerRapport, examiner, fermerPage, installerMaj, intrusionsLues, invoke, ip, laBox, lireEtat, lireRapport, nomAppareil, oublierBox, pageMaj, pageProblemes, ouverturesLues, ouvrirPage, piste, prevoirBlocage, quand, scanner, sonder, TYPES, wifi,
   type Appareil, type Etat, type Evenement, type Ouverture, type Porte, type Service,
 } from "./coeur";
 import { allure, Carte, ICONES } from "./Carte";
@@ -73,7 +72,7 @@ export default function App() {
         </p>
       </nav>
       <main>
-        {probleme && <p className="probleme" role="alert">{probleme}</p>}
+        {probleme && <p className="probleme" role="alert">{probleme} {page !== "parametres" && <button className="lien" onClick={() => setPage("parametres")}>Signaler ce problème</button>}</p>}
         {etat.nouvelle && etat.nouvelle.version !== plusTard && <MiseAJour {...etat.nouvelle} plusTard={() => setPlusTard(etat.nouvelle!.version)} />}
         {page === "reseau" && (
           <>
@@ -138,6 +137,48 @@ function Version({ etat }: { etat: Etat }) {
       <p>Vigilune {etat.version}. Au démarrage, puis une fois par jour, elle regarde sur GitHub si une nouvelle version existe. Elle n'envoie rien sur vous, et n'installe rien sans votre clic.</p>
       <button disabled={attente || etat.demo} onClick={chercher}>{attente ? "Recherche…" : "Chercher maintenant"}</button>
       {reponse && <p role="status">{reponse}</p>}
+    </section>
+  );
+}
+
+/** Un rapport à relire puis à partager soi-même : Vigilune n'envoie rien. */
+function Rapport() {
+  const [releve, setReleve] = useState("");
+  const [recit, setRecit] = useState("");
+  const [suite, setSuite] = useState("");
+  const [refus, setRefus] = useState("");
+  const dire = (action: Promise<unknown>, reussi: (r: unknown) => string) => {
+    setSuite("");
+    setRefus("");
+    action.then((r) => setSuite(reussi(r)), (e) => setRefus(String(e)));
+  };
+  const creer = () => {
+    setSuite("");
+    setRefus("");
+    lireRapport().then(setReleve, (e) => setRefus(String(e)));
+  };
+  const texte = `Ce qui s'est passé : ${recit.trim() || "(à compléter)"}\n\n${releve}`;
+  return (
+    <section className="reglage rapport">
+      <h2>Un problème ?</h2>
+      <p>Vigilune prépare un rapport pour aider à le corriger : versions, modèle de la box, nombres et erreurs. Il ne contient ni nom, ni adresse, ni mot de passe, ni liste de vos programmes. Elle ne l'envoie pas : vous le relisez, puis vous le partagez.</p>
+      {!releve ? <button onClick={creer}>Créer un rapport de problème</button> : (
+        <>
+          <label>Que s'est-il passé ? <small>Évitez les noms de personnes et les mots de passe : ce que vous écrivez ici n'est pas nettoyé.</small>
+            <textarea rows={3} maxLength={1500} value={recit} onChange={(e) => setRecit(e.target.value)} placeholder="Exemple : ma box s'affiche avec un mauvais nom." />
+          </label>
+          <p>Voici exactement ce que vous partagerez :</p>
+          <pre tabIndex={0} aria-label="Rapport">{texte}</pre>
+          <div className="commandes">
+            <button className="principal" onClick={() => dire(navigator.clipboard.writeText(texte).catch(() => { throw "La copie n'a pas marché : enregistrez plutôt le rapport."; }), () => "Rapport copié : collez-le où vous voulez.")}>Copier</button>
+            <button onClick={() => dire(enregistrerRapport(texte), (nom) => `Enregistré dans vos téléchargements : ${nom}`)}>Enregistrer</button>
+            <button onClick={() => dire(pageProblemes(), () => "Page ouverte dans votre navigateur. Elle est publique et demande un compte GitHub : collez-y le rapport.")}>Ouvrir la page des problèmes</button>
+            <button onClick={creer}>Actualiser</button>
+          </div>
+        </>
+      )}
+      {suite && <p role="status">{suite}</p>}
+      {refus && <p className="probleme" role="alert">{refus}</p>}
     </section>
   );
 }
@@ -998,6 +1039,7 @@ function Parametres({ etat, setErreur }: { etat: Etat; setErreur: (e: string) =>
         </label>
       </section>
       <Version etat={etat} />
+      <Rapport />
       <section className="reglage">
         <h2>Ce que Vigilune voit</h2>
         <p>Tous les programmes de ce PC, et la présence de chaque appareil branché à la maison. Elle ne voit pas ce que votre TV ou vos téléphones échangent avec Internet.</p>

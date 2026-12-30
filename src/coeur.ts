@@ -1,4 +1,17 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as appeler } from "@tauri-apps/api/core";
+
+/** Les derniers refus, pour le rapport de problème : le message seul, jamais ce qui a été demandé. */
+const refus: string[] = [];
+export const invoke = <T = unknown>(commande: string, donnees?: Record<string, unknown>): Promise<T> =>
+  appeler<T>(commande, donnees).catch((e) => {
+    const texte = String(e);
+    if (!refus.includes(texte)) refus.unshift(texte);
+    refus.length = Math.min(refus.length, 8);
+    throw e;
+  });
+export const lireRapport = () => appeler<string>("rapport", { erreurs: refus });
+export const enregistrerRapport = (texte: string) => appeler<string>("enregistrer_rapport", { texte });
+export const pageProblemes = () => appeler("page_problemes");
 
 export type Niveau = "info" | "attention" | "critique";
 

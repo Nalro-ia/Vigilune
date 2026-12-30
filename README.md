@@ -56,12 +56,13 @@ Avant de désinstaller, débloquez ce que vous aviez bloqué : les blocages sont
 
 Freebox et Livebox sont écrites d'après la [documentation de Free](https://dev.freebox.fr/sdk/os/) et les projets libres [LiveboxMonitor](https://github.com/p-dor/LiveboxMonitor), [livebox](https://github.com/maelvls/livebox) et [sysbus](https://github.com/rene-d/sysbus). Vigilune n'annonce un blocage qu'après l'avoir relu dans la box ; sinon, elle remet tout en place et le dit. Pour les box SFR, aucune façon fiable de bloquer un appareil n'a été trouvée.
 
-Vous avez une de ces box ? Dites dans les *issues* ce qui marche ou non : ne publiez ni nom, ni adresse MAC, ni mot de passe.
+Vous avez une de ces box, ou un problème ? Dans Vigilune, ouvrez **Paramètres → Créer un rapport de problème**, puis collez-le dans les [*issues*](https://github.com/Nalro-ia/Vigilune/issues). Ne publiez ni nom, ni adresse MAC, ni mot de passe.
 
 ## Vie privée
 
 - Tout reste sur votre PC, dans `%LOCALAPPDATA%\Vigilune`. Aucun compte, aucune statistique envoyée.
 - Deux accès à Internet seulement, sans rien envoyer sur vous. La recherche d'une nouvelle version sur GitHub, et le téléchargement quotidien des listes [Spamhaus DROP](https://www.spamhaus.org/drop/) et [Feodo Tracker](https://feodotracker.abuse.ch/). La comparaison se fait sur votre PC.
+- Le rapport de problème contient des versions, le modèle de la box, des nombres et les erreurs : ni nom, ni adresse, ni mot de passe, ni liste de vos programmes. Vigilune ne l'envoie pas : vous le relisez, puis vous le partagez vous-même.
 - L'accès à la box est rangé dans le Gestionnaire d'identification de Windows et ne part que vers elle. La connexion est chiffrée avec une Bbox ou une Freebox ; la Livebox, elle, reçoit son mot de passe sans chiffrement, comme sur sa propre page.
 - Sur un réseau inconnu, elle demande d'abord « Êtes-vous chez vous ? ». N'examinez que votre propre réseau.
 
@@ -95,6 +96,7 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 | `systeme.rs`, `veille.rs`, `connaissances.rs`, `origine.rs` | programmes du PC, règles d'alerte, explications, qui les a lancés |
 | `paquet.rs` | les applications du Store : signature du paquet et empreinte du fichier |
 | `maj.rs` | la recherche et l'installation des nouvelles versions |
+| `rapport.rs` | le rapport de problème, et le nettoyage de ses messages |
 | `boitier.rs` | reconnaît la box et lui parle, quelle que soit sa marque |
 | `bbox.rs`, `freebox.rs`, `livebox.rs`, `igd.rs` | la Bbox, la Freebox, la Livebox, les autres (UPnP) |
 | `debit.rs` | le débit du PC et de la maison |
