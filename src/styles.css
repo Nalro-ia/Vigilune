@@ -106,8 +106,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: roun
 .corps p { margin-top: 2px; color: var(--doux); font-size: 14px; overflow-wrap: anywhere; }
 .corps .a-voir b { color: var(--orange); }
 .a-traiter h2 { flex: none; }
-.a-traiter h2 .deplier { white-space: nowrap; }
-.a-traiter h2 .deplier strong { font-weight: 600; }
+.a-traiter h2 .deplier { max-width: none; white-space: nowrap; }
+.a-traiter h2 .deplier strong { flex: none; font-weight: 600; }
 .a-traiter h2 small { margin-left: 10px; color: var(--doux); font-size: 13px; font-weight: 400; }
 button.lien { padding: 0; border: 0; background: none; color: var(--texte); text-decoration: underline; }
 .titre > div:first-child { flex: 1; }
