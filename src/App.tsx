@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
-  accepterService, bloquerAppareil, bloquerProgramme, chercherMaj, connecterBox, definirAppareil, definirBarrage, definirFoyer, definirPorte, empreinte, enregistrerRapport, examiner, fermerPage, installerMaj, intrusionsLues, invoke, ip, laBox, lireEtat, lireRapport, nomAppareil, oublierBox, pageMaj, pageProblemes, ouverturesLues, ouvrirPage, piste, prevoirBarrage, prevoirBlocage, quand, scanner, sonder, TYPES, wifi,
+  accepterService, bloquerAppareil, bloquerProgramme, chercherMaj, connecterBox, definirAppareil, definirBarrage, definirFoyer, definirPorte, empreinte, enregistrerRapport, examiner, fermerPage, installerMaj, intrusionsLues, invoke, ip, laBox, lireEtat, lireRapport, nomAppareil, oublierBox, pageMaj, pageProblemes, ouverturesLues, ouvrirPage, piste, prevoirBarrage, prevoirBlocage, quand, estRepeteur, sansInternet, scanner, sonder, TYPES, wifi,
   type Appareil, type Etat, type Ouverture, type Porte, type Service,
 } from "./coeur";
 import { allure, Carte, ICONES } from "./Carte";
@@ -593,26 +593,30 @@ function BlocageGuide({ a, etat, fermer }: { a: Appareil; etat: Etat; fermer: ()
   );
 }
 
-function BlocageBox({ a, agir, fermer }: { a: Appareil; agir: Agir; fermer: () => void }) {
+function BlocageBox({ a, etat, agir, fermer }: { a: Appareil; etat: Etat; agir: Agir; fermer: () => void }) {
   const [autres, setAutres] = useState<number | null>(null);
   const [refus, setRefus] = useState("");
   // La décision affichée ne change pas pendant que la box répond.
   const [bloquer] = useState(!a.bloque);
   useEffect(() => { if (bloquer) prevoirBlocage(a.mac).then(setAutres, (e) => setRefus(String(e))); }, [a.mac, bloquer]);
   const pret = !bloquer || autres !== null;
+  const risques = servicesAVoir(etat).filter((s) => s.mac === a.mac);
   return (
     <Confirmer titre={`${bloquer ? "Bloquer" : "Débloquer"} ${nomAppareil(a)} ?`} oui={pret ? (bloquer ? "Bloquer" : "Débloquer") : undefined} fermer={fermer}
       faire={async () => { await bloquerAppareil(a.mac, bloquer); agir(Promise.resolve()); }}>
       {!bloquer ? <p>La box lui rend Internet tout de suite.</p> : refus ? <p className="probleme" role="alert">{refus}</p> : (
         <>
           <ul>
-            <li>La box lui coupe Internet, jour et nuit, jusqu'à ce que vous le débloquiez.</li>
-            <li>Il reste connecté à la maison et peut encore parler à vos autres appareils, mais n'atteint plus rien dehors.</li>
+            <li><b>Ce qui s'arrête :</b> Internet, pour cet appareil, jour et nuit. {sansInternet(a)}</li>
+            <li><b>Ce qui ne change pas :</b> il reste {a.lien === "câble" ? "branché à la box" : "sur votre Wi-Fi"}. Lui et vos autres appareils peuvent toujours se voir dans la maison.</li>
+            {estRepeteur(a) && <li><b>Attention, c'est un répéteur :</b> les appareils qui passent par lui pour avoir du Wi-Fi risquent de perdre Internet eux aussi.</li>}
+            {risques.length > 0 && <li><b>Cela ne règle pas l'alerte :</b> {risques.map((s) => `« ${s.nom} »`).join(" et ")} {risques.length > 1 ? "resteront ouverts" : "restera ouvert"} dans la maison. Suivez plutôt les étapes « Que faire ? » de sa fiche.</li>}
+            <li><b>Pour revenir en arrière :</b> « Débloquer » remplace « Bloquer » sur l'appareil. Cliquez dessus quand vous voulez.</li>
             {!!autres && <li>{autres > 1 ? `${autres} autres appareils sont inscrits` : "Un autre appareil est inscrit"} aux « Pauses Internet » de la box, sans pause en service. Vigilune les en retire pour ne pas les couper aussi, et les remettra au déblocage.</li>}
           </ul>
           {a.statut !== "connu" && <p>Si c'est un intrus, changez aussi le mot de passe du Wi-Fi : un appareil peut changer d'identité et revenir.</p>}
           {!pret && <p role="status">Je vérifie auprès de la box…</p>}
-          {pret && <p>La box peut mettre jusqu'à une minute à répondre.</p>}
+          {pret && <p>La box peut mettre jusqu'à une minute pour l'appliquer.</p>}
         </>
       )}
     </Confirmer>

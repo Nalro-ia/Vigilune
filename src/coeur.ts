@@ -132,6 +132,27 @@ export function piste(a: Appareil): string {
   return "Il ne donne aucune information sur lui.";
 }
 
+/** Un répéteur Wi-Fi n'a pas de type à lui : son nom ou son modèle le dit. */
+const seDit = (a: Appareil, mots: RegExp) => mots.test(`${nomAppareil(a)} ${a.modele} ${a.nom_reseau}`);
+export const estRepeteur = (a: Appareil) => seDit(a, /r[ée]p[ée]teur|repeater|extender|\bRE\d{3}/i);
+
+/** Ce que l'on perd en coupant Internet à cet appareil, en exemples de tous les jours. */
+export function sansInternet(a: Appareil): string {
+  if (estRepeteur(a)) return "Il ne reçoit plus ses mises à jour.";
+  if (a.type === "tv" && seDit(a, /d[ée]codeur|bbox ?tv|freebox|player/i)) return "Plus de replay, ni de chaînes reçues par Internet.";
+  if (a.type === "tv" && seDit(a, /fire ?tv|chromecast|stick|cl[ée] tv/i)) return "Plus de Netflix, de YouTube ni d'autres applications sur cette clé. La télé, elle, marche toujours.";
+  return {
+    telephone: "Plus de sites, de messages ni de vidéos avec le Wi-Fi de la maison. En 4G ou 5G, il garde Internet.",
+    tablette: "Plus de sites, de messages ni de vidéos avec le Wi-Fi de la maison.",
+    ordinateur: "Plus de sites, de mails ni de mises à jour.",
+    tv: "Plus de Netflix, de YouTube ni d'autres applications. Les chaînes reçues par une antenne marchent toujours.",
+    console: "Plus de jeu en ligne ni de téléchargement. Les jeux installés marchent encore, sauf ceux qui exigent Internet.",
+    montre: "Plus de notifications ni de synchronisation par le Wi-Fi.",
+    imprimante: "Vous pouvez toujours imprimer depuis la maison, mais plus de l'extérieur.",
+    objet: "Son application risque de ne plus le commander, même à la maison : beaucoup d'objets connectés passent par Internet.",
+  }[a.type] ?? "Ses applications et ses mises à jour ne marchent plus.";
+}
+
 /** Ce que vaut le Wi-Fi d'un appareil. Seuils habituels des box. */
 export function wifi(a: Appareil): { note: "bon" | "moyen" | "faible"; barres: number; conseil: string } {
   const fixe = a.type === "tv" || a.type === "console" || a.type === "ordinateur";
