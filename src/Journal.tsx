@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ilya, lireJournal, quand, type Etat, type Evenement } from "./coeur";
+import { ilya, lireJournal, type Etat, type Evenement } from "./coeur";
 
 /** Une longue liste montre ses premières lignes ; le reste s'ouvre à la demande. */
 export function Lignes<T>({ de, ligne, max = 5 }: { de: readonly T[]; ligne: (x: T) => ReactNode; max?: number }) {
@@ -18,8 +18,8 @@ const complet = (t: number) => new Date(t * 1000).toLocaleString("fr-FR", { date
 const minuit = (t: number, jours = 0) => { const d = new Date(t * 1000); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - jours).getTime() / 1000; };
 
 /** `seul` : hors du journal, la ligne n'est pas rangée sous son jour, elle doit donc le dire. */
-export function LigneEvenement({ e, maintenant, fois = 1, seul = false }: { e: Evenement; maintenant: number; fois?: number; seul?: boolean }) {
-  const [date, depuis] = [seul ? quand(e.quand, maintenant) : heure(e.quand), ilya(e.quand, maintenant)];
+export function LigneEvenement({ e, maintenant, fois = 1 }: { e: Evenement; maintenant: number; fois?: number }) {
+  const [date, depuis] = [heure(e.quand), ilya(e.quand, maintenant)];
   return (
     <li className={e.niveau}>
       <div className="corps">

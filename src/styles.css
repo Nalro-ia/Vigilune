@@ -109,6 +109,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: roun
 .a-traiter h2 .deplier { max-width: none; white-space: nowrap; }
 .a-traiter h2 .deplier strong { flex: none; font-weight: 600; }
 .a-traiter h2 small { margin-left: 10px; color: var(--doux); font-size: 13px; font-weight: 400; }
+.a-traiter .liste > li { min-height: 76px; }
+.a-traiter .liste > li:has([aria-expanded=true]) { align-items: start; }
+.a-traiter .liste > li:has([aria-expanded=true]) > .voyant { margin-top: 9px; }
+.voyant.alerte { border-color: var(--rouge); background: var(--rouge); }
 button.lien { padding: 0; border: 0; background: none; color: var(--texte); text-decoration: underline; }
 .titre > div:first-child { flex: 1; }
 @media (min-width: 1000px) { .titre .commandes { flex: none; flex-wrap: nowrap; } }

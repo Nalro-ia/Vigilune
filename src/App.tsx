@@ -6,7 +6,7 @@ import {
 } from "./coeur";
 import { allure, Carte, ICONES } from "./Carte";
 import { Debits } from "./Debit";
-import { Journal, LigneEvenement, Lignes } from "./Journal";
+import { Journal, Lignes } from "./Journal";
 import { Presence } from "./Presence";
 
 type Page = "accueil" | "appareils" | "programmes" | "protection" | "box" | "journal" | "parametres";
@@ -384,10 +384,10 @@ function Accueil({ etat, traiter, agir, aller, programmes }: { etat: Etat; trait
   const montres = new Set(({ ligne: enLigne, identifier: aIdentifier, bloques }[montre] ?? []).map((a) => a.mac));
   // Les plus graves d'abord ; rien ne quitte cette liste sans une décision.
   const alertes: [number, string, ReactNode][] = [
-    ...intrusions.map((e): [number, string, ReactNode] => [ORDRE[e.niveau], `e${e.id}`, <LigneEvenement key={`e${e.id}`} e={e} seul maintenant={etat.maintenant} />]),
-    ...graves.map((g): [number, string, ReactNode] => [0, g[0].cle, <LignePorte key={g[0].cle} g={g} etat={etat} agir={agir} />]),
+    ...intrusions.map((e): [number, string, ReactNode] => [ORDRE[e.niveau], `e${e.id}`, <LigneIntrusion key={`e${e.id}`} e={e} maintenant={etat.maintenant} />]),
+    ...graves.map((g): [number, string, ReactNode] => [0, g[0].cle, <LignePorte key={g[0].cle} g={g} etat={etat} agir={agir} court />]),
     ...services.map((s): [number, string, ReactNode] => [ORDRE[s.niveau], `${s.mac}${s.port}`, <LigneService key={`${s.mac}${s.port}`} s={s} etat={etat} agir={agir} />]),
-    ...nouveaux.map((a): [number, string, ReactNode] => [1, a.mac, <LigneAppareil key={a.mac} a={a} etat={etat} agir={agir} entier />]),
+    ...nouveaux.map((a): [number, string, ReactNode] => [1, a.mac, <LigneAppareil key={a.mac} a={a} etat={etat} agir={agir} court />]),
   ];
   alertes.sort((a, b) => a[0] - b[0]);
   // Replié, « À traiter » retient les alertes déjà vues : une nouvelle, ou une qui revient ou s'aggrave, le rouvre.
@@ -460,19 +460,42 @@ function Accueil({ etat, traiter, agir, aller, programmes }: { etat: Etat; trait
   );
 }
 
+// À l'accueil, toutes les lignes ont la même forme : un nom, une phrase, des boutons. Le reste s'ouvre d'un clic.
+function LigneIntrusion({ e, maintenant }: { e: Etat["evenements"][number]; maintenant: number }) {
+  const [ouvert, setOuvert] = useState(false);
+  return (
+    <li className={e.niveau}>
+      <span className="voyant alerte" title="Alerte réseau" />
+      <div className="corps">
+        <Deplier nom={e.titre} ouvert={ouvert} changer={setOuvert} />
+        <p className={ouvert ? "" : "resume"}>{e.detail}</p>
+        {ouvert && <p className="technique">Vue {quand(e.quand, maintenant)}</p>}
+      </div>
+      <div className="actions"><button aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>{ouvert ? "Réduire" : "Tout lire"}</button></div>
+    </li>
+  );
+}
+
 function LigneService({ s, etat, agir }: { s: Service; etat: Etat; agir: Agir }) {
-  const a = etat.appareils.find((a) => a.mac === s.mac);
+  const [ouvert, setOuvert] = useState(false);
+  const a = etat.appareils.find((a) => a.mac === s.mac), enLigne = !!a && present(etat, a);
   return (
     <li className={s.accepte ? "" : s.niveau}>
+      <span className={`voyant ${enLigne ? "allume" : ""}`} title={enLigne ? "En ligne" : "Hors ligne"} />
       <div className="corps">
-        <strong>{a ? nomAppareil(a) : s.mac}</strong>
+        <Deplier nom={a ? nomAppareil(a) : s.mac} ouvert={ouvert} changer={setOuvert} />
         <span className="etiquette">{s.nom}</span>
-        <p className="quoi">{s.quoi}</p>
-        <p><b>Que faire ?</b> {s.conseil}</p>
-        <details className="comment"><summary>Voir comment, étape par étape</summary><Etapes s={s} /></details>
-        <p className="technique">Porte {s.port} ouverte{a && ` · ${a.ip}`} · vue {quand(s.premiere_vue, etat.maintenant)}</p>
+        <p className={ouvert ? "" : "resume"}>{s.quoi}</p>
+        {ouvert && (
+          <div className="details">
+            <p><b>Que faire ?</b> {s.conseil}</p>
+            <Etapes s={s} />
+            <p className="technique">Porte {s.port} ouverte{a && ` · ${a.ip}`} · vue {quand(s.premiere_vue, etat.maintenant)}</p>
+          </div>
+        )}
       </div>
       <div className="actions">
+        <button aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>Que faire ?</button>
         {a && <button className="principal" title="Vigilune regarde de nouveau. Porte refermée : l'alerte disparaît." disabled={examine(etat, a)} onClick={() => agir(examiner(s.mac))}>{examine(etat, a) ? "Vérification…" : "C'est réglé, revérifier"}</button>}
         <button title="Vous savez pourquoi cette porte est ouverte. Plus d'alerte pour elle." onClick={() => agir(accepterService(s, true))}>Accepter</button>
       </div>
@@ -760,8 +783,8 @@ function Fiche({ a, etat, agir, fermer }: { a: Appareil; etat: Etat; agir: Agir;
   );
 }
 
-/** `entier` : la description s'affiche en entier même repliée. */
-function LigneAppareil({ a, etat, agir, entier = false }: { a: Appareil; etat: Etat; agir: Agir; entier?: boolean }) {
+/** `court` : à l'accueil, une seule phrase tant que la ligne est repliée. */
+function LigneAppareil({ a, etat, agir, court = false }: { a: Appareil; etat: Etat; agir: Agir; court?: boolean }) {
   const [ouvert, setOuvert] = useState(false);
   const [edition, setEdition] = useState(false);
   const [aide, setAide] = useState(false);
@@ -789,11 +812,11 @@ function LigneAppareil({ a, etat, agir, entier = false }: { a: Appareil; etat: E
         {a.statut === "surveille" && <span className="etiquette">Surveillé</span>}
         {a.bloque > 0 && <span className="etiquette">Bloqué</span>}
         {risques > 0 && <span className="etiquette alerte">{risques > 1 ? `${risques} portes à vérifier` : "1 porte à vérifier"}</span>}
-        <p className={ouvert || entier ? "" : "resume"}>
+        {!(court && !ouvert && a.auto && a.bloque > 0) && <p className={ouvert ? "" : "resume"}>
           {a.nom ? a.modele || a.marque || "Marque masquée" : piste(a)}
           {" · "}{enLigne ? `${moi ? "ce PC, " : ""}en ligne${a.lien ? (a.lien === "câble" ? " par câble" : " en Wi-Fi") : ""}` : `vu ${quand(a.derniere_vue, etat.maintenant)}`}
-        </p>
-        {a.auto && a.bloque > 0 && <p className="a-voir"><b>Internet coupé d'office</b> {quand(a.bloque, etat.maintenant)}, car c'est un nouvel appareil. S'il est à vous, « C'est à moi » le lui rend.</p>}
+        </p>}
+        {a.auto && a.bloque > 0 && <p className={`a-voir ${court && !ouvert ? "resume" : ""}`}><b>Internet coupé d'office</b> {quand(a.bloque, etat.maintenant)}, car c'est un nouvel appareil. S'il est à vous, « C'est à moi » le lui rend.</p>}
         {ouvert && (
           <div className={`details ${allure(a, enLigne)}`}>
             <p className="technique">{a.ip} · {a.mac}{(a.marque || !box) && ` · ${a.marque || "marque masquée"}`} · découvert {quand(a.premiere_vue, etat.maintenant)}</p>
@@ -969,10 +992,10 @@ function Empreinte({ chemin }: { chemin: string }) {
 }
 
 /** Un programme, avec une ou plusieurs de ses portes. */
-function LignePorte({ g, etat, agir }: { g: Porte[]; etat: Etat; agir: Agir }) {
+function LignePorte({ g, etat, agir, court = false }: { g: Porte[]; etat: Etat; agir: Agir; court?: boolean }) {
   const [p] = g;
   // Un danger en cours montre tout de suite quoi faire ; le reste tient en trois lignes.
-  const [ouvert, setOuvert] = useState(p.niveau === "critique" && p.statut === "a_verifier" && !p.bloque);
+  const [ouvert, setOuvert] = useState(!court && p.niveau === "critique" && p.statut === "a_verifier" && !p.bloque);
   const accepte = p.statut === "autorise", risque = p.niveau !== "info" && !p.bloque;
   const arrete = !g.some((x) => x.ouverte), calme = arrete && !enAlerte(g);
   const arretee = risque && p.statut === "a_verifier" && arrete;
@@ -980,13 +1003,14 @@ function LignePorte({ g, etat, agir }: { g: Porte[]; etat: Etat; agir: Agir }) {
   const decider = (statut: Porte["statut"]) => agir(Promise.all(g.map((x) => definirPorte(x.cle, statut))));
   return (
     <li className={accepte || calme || p.bloque ? "" : p.niveau}>
+      {court && <span className={`voyant ${arrete ? "" : "allume"}`} title={arrete ? "Arrêté" : "En marche"} />}
       <div className="corps">
         <Deplier nom={p.programme} ouvert={ouvert} changer={setOuvert} />
         {p.service && <span className="etiquette" title={p.service}>{p.service.split(", ")[0]}</span>}
         {p.bloque ? <span className="etiquette">Bloqué</span> : accepte ? <span className="etiquette">Accepté</span> : p.statut === "regle" && arrete ? <span className="etiquette">Réglé</span> : null}
-        {arretee && <p className="arrete">{calme ? "Arrêté, plus de danger pour l'instant." : "Arrêté, mais il était risqué et a pu agir avant : à vérifier."}</p>}
+        {arretee && <p className={`arrete ${court && !ouvert ? "resume" : ""}`}>{calme ? "Arrêté, plus de danger pour l'instant." : "Arrêté, mais il était risqué et a pu agir avant : à vérifier."}</p>}
         {(ouvert || (!arretee && !risque)) && <p className="quoi">{p.quoi}</p>}
-        {(ouvert || (!arretee && risque)) && [...new Set(g.map((x) => x.raison))].slice(0, ouvert ? undefined : 1).map((r) => <p key={r}>{r}</p>)}
+        {(ouvert || (!arretee && risque)) && [...new Set(g.map((x) => x.raison))].slice(0, ouvert ? undefined : 1).map((r) => <p key={r} className={court && !ouvert ? "resume" : ""}>{r}</p>)}
         {ouvert ? (
           <>
             {risque && [...new Set(g.map((x) => x.lanceur))].filter(Boolean).map((l) => <p key={l}><b>{l}</b></p>)}
@@ -994,9 +1018,10 @@ function LignePorte({ g, etat, agir }: { g: Porte[]; etat: Etat; agir: Agir }) {
             <p className="technique">{g.map((x) => <span className="ligne" key={x.cle}>{lieu(x)} · {x.ouverte ? "actif" : `vu ${quand(x.derniere_vue, etat.maintenant)}`}</span>)}{p.chemin}</p>
             {risque && p.signature !== "valide" && /^[a-z]:\\/i.test(p.chemin) && <Empreinte chemin={p.chemin} />}
           </>
-        ) : <p className="technique resume" title={p.chemin}>{risque && p.chemin ? p.chemin : lieu(p)}</p>}
+        ) : !court && <p className="technique resume" title={p.chemin}>{risque && p.chemin ? p.chemin : lieu(p)}</p>}
       </div>
       <div className="actions">
+        {court && <button aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>Que faire ?</button>}
         {risque && p.statut === "a_verifier" && arrete && <button className="principal" title="Enlève cette ligne. Nouvelle alerte si le programme revient." onClick={() => decider("regle")}>C'est réglé</button>}
         {risque && p.statut !== "regle" && <button title={accepte ? "Il sera de nouveau signalé." : p.cle.includes("|par|") ? "Plus d'alerte pour lui, seulement quand il est lancé de cette façon." : "Vous connaissez ce programme. Plus d'alerte pour lui."} onClick={() => decider(accepte ? "a_verifier" : "autorise")}>{accepte ? "Ne plus accepter" : "Accepter"}</button>}
         {(p.bloque || (risque && !accepte && p.chemin && !/^[a-z]:\\windows\\/i.test(p.chemin))) && <BoutonProgramme chemin={p.chemin} nom={p.programme} bloque={p.bloque} agir={agir} />}
