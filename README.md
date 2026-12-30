@@ -13,6 +13,7 @@
 ## Ce qu'elle fait
 
 - **Carte vivante** : chaque appareil relié à la box, en ligne ou non, et une alerte à chaque nouvel arrivant.
+- **Présence sur 7 jours** : dans la fiche de chaque appareil, les heures où il était là. Un inconnu présent toutes les nuits se voit d'un coup d'œil.
 - **Débit en direct** : ce qui passe par ce PC, chaque seconde, et par toute la maison quand la box le dit. Vigilune lit des compteurs : ce n'est pas un test de vitesse, rien n'est téléchargé.
 - **Légère** : la carte s'affiche en une à deux secondes. Fenêtre fermée, la veille prend moins de 1 % d'un cœur du processeur (mesuré sur un PC de bureau).
 - **« C'est quoi, cet appareil ? »** : marque, nom, indices, et un pas à pas pour le reconnaître.
@@ -63,6 +64,7 @@ Vous avez une de ces box, ou un problème ? Dans Vigilune, ouvrez **Paramètres 
 - Tout reste sur votre PC, dans `%LOCALAPPDATA%\Vigilune`. Aucun compte, aucune statistique envoyée.
 - Deux accès à Internet seulement, sans rien envoyer sur vous. La recherche d'une nouvelle version sur GitHub, et le téléchargement quotidien des listes [Spamhaus DROP](https://www.spamhaus.org/drop/) et [Feodo Tracker](https://feodotracker.abuse.ch/). La comparaison se fait sur votre PC.
 - Le rapport de problème contient des versions, le modèle de la box, des nombres et les erreurs : ni nom, ni adresse, ni mot de passe, ni liste de vos programmes. Vigilune ne l'envoie pas : vous le relisez, puis vous le partagez vous-même.
+- Les heures de présence des appareils disent aussi quand les gens sont là : elles restent sur ce PC et s'effacent après 8 jours.
 - L'accès à la box est rangé dans le Gestionnaire d'identification de Windows et ne part que vers elle. La connexion est chiffrée avec une Bbox ou une Freebox ; la Livebox, elle, reçoit son mot de passe sans chiffrement, comme sur sa propre page.
 - Sur un réseau inconnu, elle demande d'abord « Êtes-vous chez vous ? ». N'examinez que votre propre réseau.
 
@@ -73,6 +75,7 @@ Vous avez une de ces box, ou un problème ? Dans Vigilune, ouvrez **Paramètres 
 - Elle ne voit pas ce que votre TV ou vos téléphones échangent avec Internet.
 - L'empreinte d'un programme sans signature s'affiche pour que vous puissiez la chercher vous-même sur un site d'analyse. Vigilune ne l'envoie pas.
 - Une connexion de moins de 2 secondes peut lui échapper.
+- L'historique de présence a des trous quand le PC est éteint ou en veille : ils sont montrés comme « pas de relevé », jamais comme une absence. Une absence de moins de 5 minutes n'apparaît pas, et certaines box disent encore présent un appareil parti depuis peu.
 - Un téléphone à adresse privée peut revenir comme « nouveau ».
 - Un appareil bloqué n'a plus Internet, mais reste joignable dans la maison. S'il change d'adresse MAC, il échappe au blocage.
 - Les ouvertures IPv6 ne sont pas lues. Un très grand réseau est limité aux 254 adresses voisines du PC.
@@ -100,9 +103,10 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 | `boitier.rs` | reconnaît la box et lui parle, quelle que soit sa marque |
 | `bbox.rs`, `freebox.rs`, `livebox.rs`, `igd.rs` | la Bbox, la Freebox, la Livebox, les autres (UPnP) |
 | `debit.rs` | le débit du PC et de la maison |
+| `presence.rs` | les heures de présence des appareils |
 | `parefeu.rs` | le pare-feu de Windows |
 | `demo.rs` | la maison inventée |
-| `src/App.tsx`, `src/Debit.tsx` | les pages, les cadres du débit |
+| `src/App.tsx`, `src/Debit.tsx`, `src/Presence.tsx` | les pages, les cadres du débit, l'historique de présence |
 | `src/Carte.tsx`, `src/points.ts`, `src/points.worker.ts` | la carte vivante ; ses points sont dessinés à part, pour ne pas figer la fenêtre |
 
 Pour ajouter une box, `freebox.rs` sert de modèle : lire, prévoir, bloquer, relire pour confirmer, et tout remettre en place.

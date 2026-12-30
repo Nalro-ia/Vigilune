@@ -8,6 +8,7 @@ use crate::appareils::Reseau;
 use crate::base::{self, maintenant};
 use crate::bbox::Vue;
 use crate::debit::{Point, Vue as Vue_};
+use crate::presence;
 
 pub const OPTION: &str = "--demo";
 pub const REFUS: &str = "Cette action n'existe pas dans la démonstration.";
@@ -78,6 +79,7 @@ pub fn remplir(c: &Connection) -> Result<()> {
     for (n, port, accepte) in [(1, 53, false), (1, 80, false), (1, 443, false), (15, 8008, false), (16, 5555, false), (16, 8009, false), (17, 9295, false), (18, 631, false), (18, 9100, false), (11, 445, false), (20, 80, false)] {
         c.execute("INSERT INTO services VALUES (?1, ?2, ?3, 1, ?4, ?5, ?5)", params![CLE, mac(n), port, accepte, quand - 3 * 3600])?;
     }
+    semaine(c, quand)?;
     for (sens, programme, chemin, editeur, port, adresse, exposee, niveau, raison, statut) in PROGRAMMES {
         c.execute(
             "INSERT INTO portes (cle, sens, programme, chemin, signature, editeur, proto, port, adresse, exposee, niveau, raison, statut, premiere_vue, derniere_vue)
@@ -90,6 +92,47 @@ pub fn remplir(c: &Connection) -> Result<()> {
     base::noter(c, "info", "box", "La box ouvre la porte 9308 à Internet", "« Console d'Hugo » mène à l'appareil 192.168.0.17.")?;
     base::noter(c, "critique", "appareil", "Clé TV de la chambre : Débogage Android (ADB)", "La porte 5555 est ouverte à toute la maison.")?;
     base::noter(c, "attention", "appareil", "Nouvel appareil sur le réseau : Tuya Smart", &format!("Adresse 192.168.0.23, identifiant {}. S'il est à vous, donnez-lui un nom ; sinon, changez le mot de passe du Wi-Fi.", mac(23)))?;
+    Ok(())
+}
+
+/// Une semaine de présences : le PC a été éteint une nuit, chacun a ses heures, et l'inconnu est arrivé il y a un quart d'heure.
+fn semaine(c: &Connection, quand: i64) -> Result<()> {
+    let periode = |mac: &str, debut: i64, fin: i64| c.execute("INSERT OR REPLACE INTO presences VALUES (?1, ?2, ?3, ?4)", params![CLE, mac, debut, fin]).map(|_| ());
+    // Vers minuit en France, assez juste pour une maison inventée.
+    let minuit = |jours: i64| (quand + 3600) / 86_400 * 86_400 - 3600 - jours * 86_400;
+    let eteint = (minuit(4) + 1800, minuit(4) + 27_000);
+    periode("", minuit(6), eteint.0)?;
+    periode("", eteint.1, quand)?;
+    for (n, _, genre, _, statut, _, _, _, _, present) in APPAREILS {
+        let mac = mac(n);
+        if statut == "a_identifier" {
+            periode(&mac, quand - 900, quand)?;
+            continue;
+        }
+        // Les demi-heures de présence d'une journée, un peu décalées d'un jour à l'autre.
+        let heures: &[(i64, i64)] = match genre {
+            "telephone" | "montre" => &[(0, 16), (36, 48)],
+            "tablette" | "console" => &[(34, 44)],
+            "tv" => &[(24, 28), (37, 46)],
+            "ordinateur" if n != 10 => &[(17, 24), (28, 45)],
+            _ => &[(0, 48)],
+        };
+        let dernier = if present { quand } else { quand - 5 * 3600 };
+        for jour in (0..=6).rev() {
+            for &(d, f) in heures {
+                let ecart = if (d, f) == (0, 48) { 0 } else { (jour * 7 + n as i64 * 3) % 5 * 600 };
+                let (debut, fin) = (minuit(jour) + d * 1800 + if d == 0 { 0 } else { ecart }, (minuit(jour) + f * 1800 + if f == 48 { 0 } else { ecart }).min(dernier));
+                for (a, b) in [(debut, fin.min(eteint.0)), (debut.max(eteint.1), fin)] {
+                    if a < b {
+                        periode(&mac, a, b)?;
+                    }
+                }
+            }
+        }
+        if present {
+            periode(&mac, quand - 1800, quand)?;
+        }
+    }
     Ok(())
 }
 
@@ -110,6 +153,8 @@ pub fn vivre(c: &Connection) -> Result<()> {
     let quand = maintenant();
     c.execute("UPDATE appareils SET derniere_vue = ?1, mesure = CASE WHEN mesure > 0 THEN ?1 ELSE 0 END WHERE derniere_vue > ?1 - 300", [quand])?;
     c.execute("UPDATE portes SET derniere_vue = ?1", [quand])?;
+    let presents: Vec<String> = c.prepare_cached("SELECT mac FROM appareils WHERE derniere_vue = ?1")?.query_map([quand], |l| l.get(0))?.collect::<Result<_>>()?;
+    presence::noter(c, CLE, presents.iter().map(String::as_str), quand)?;
     Ok(())
 }
 
@@ -125,6 +170,10 @@ mod tests {
         let tous = base::appareils(&c, CLE).unwrap();
         assert_eq!(tous.len(), APPAREILS.len());
         assert_eq!(tous.iter().filter(|a| a.derniere_vue < maintenant() - 300).count(), 2);
+        for a in &tous {
+            let vue = presence::lire(&c, CLE, &a.mac).unwrap();
+            assert!(!vue.present.is_empty() && vue.present.iter().all(|(d, f)| d <= f && *f <= maintenant()), "{}", a.nom);
+        }
         assert!(tous.iter().all(|a| a.mac.starts_with("00:00:5E:00:53:")));
     }
 }

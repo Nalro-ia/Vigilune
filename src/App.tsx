@@ -6,6 +6,7 @@ import {
 } from "./coeur";
 import { allure, Carte, ICONES } from "./Carte";
 import { Debits } from "./Debit";
+import { Presence } from "./Presence";
 
 type Page = "reseau" | "journal" | "parametres";
 type Agir = (action: Promise<unknown>) => void;
@@ -602,6 +603,10 @@ function Fiche({ a, etat, agir, fermer }: { a: Appareil; etat: Etat; agir: Agir;
               <h4>Sécurité</h4>
               {moi ? <p>Surveillé de l'intérieur, programme par programme, plus bas dans la page.</p> : <Examen a={a} etat={etat} agir={agir} />}
             </section>
+            <section>
+              <h4>Présence sur 7 jours</h4>
+              <Presence mac={a.mac} maintenant={etat.maintenant} />
+            </section>
             <p className="technique">{a.modele && `${a.modele} · `}{(a.marque || !box) && `${a.marque || "marque masquée"} · `}{a.mac}</p>
           </>
         )}
@@ -1051,6 +1056,7 @@ function Parametres({ etat, setErreur }: { etat: Etat; setErreur: (e: string) =>
       <section className="reglage">
         <h2>Vos données</h2>
         <p>Tout reste sur ce PC, dans <code>{etat.dossier}</code>. Rien de ce que Vigilune voit n'est envoyé sur Internet. Le mot de passe de la box est à part, dans le coffre de Windows.</p>
+        <p>Les heures de présence des appareils disent aussi quand vos proches sont là : elles restent ici, et s'effacent d'elles-mêmes après 8 jours.</p>
       </section>
     </>
   );

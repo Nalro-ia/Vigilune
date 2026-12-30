@@ -57,6 +57,9 @@ export interface Etat {
 /** En bits par seconde : reçu, envoyé. */
 export interface Debit { maintenant: number; pc: [number, number][]; maison: { quand: number; recu: number; envoye: number }[]; ligne: number; suivie: boolean | null; par_minute: boolean }
 export const lireDebit = () => invoke<Debit>("debit");
+/** Des périodes [début, fin]. `veille` : quand Vigilune regardait ; en dehors, elle ne sait pas. */
+export interface Presence { veille: [number, number][]; present: [number, number][] }
+export const lirePresence = (mac: string) => invoke<Presence>("presence", { mac });
 export const chercherMaj = () => invoke<boolean>("chercher_maj");
 export const installerMaj = () => invoke("installer_maj");
 export const pageMaj = () => invoke("page_maj");

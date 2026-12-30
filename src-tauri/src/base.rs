@@ -61,6 +61,9 @@ pub fn preparer(c: Connection) -> Result<Connection> {
             reseau TEXT NOT NULL, mac TEXT NOT NULL, port INTEGER NOT NULL, ouvert INTEGER NOT NULL DEFAULT 1,
             accepte INTEGER NOT NULL DEFAULT 0, premiere_vue INTEGER NOT NULL, derniere_vue INTEGER NOT NULL,
             PRIMARY KEY (reseau, mac, port));
+         CREATE TABLE IF NOT EXISTS presences (
+            reseau TEXT NOT NULL, mac TEXT NOT NULL, debut INTEGER NOT NULL, fin INTEGER NOT NULL,
+            PRIMARY KEY (reseau, mac, debut)) WITHOUT ROWID;
          CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);",
     )?;
     // Colonnes ajoutées après la première version.

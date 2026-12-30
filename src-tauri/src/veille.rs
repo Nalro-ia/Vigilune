@@ -9,6 +9,7 @@ use crate::bbox::{Hote, Ouverture};
 use crate::appareils::{self, Reseau, Trouve};
 use crate::base::{self, maintenant, Evenement};
 use crate::connaissances;
+use crate::presence;
 use crate::presentation::Carte;
 use crate::systeme::{self, Connexion, Etat, Signature, Signatures};
 
@@ -359,6 +360,7 @@ pub fn enregistrer_appareils(c: &Connection, r: &Reseau, trouves: &[Trouve], car
             alertes.push(e);
         }
     }
+    presence::noter(c, &r.cle, trouves.iter().map(|t| t.mac.as_str()), quand)?;
     enregistrer_presentations(c, r, cartes, trouves)?;
     alertes.extend(surveiller_box(c, r, trouves)?);
     Ok(alertes)

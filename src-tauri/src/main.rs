@@ -19,6 +19,7 @@ mod origine;
 mod page;
 mod paquet;
 mod parefeu;
+mod presence;
 mod presentation;
 mod rapport;
 mod systeme;
@@ -628,6 +629,12 @@ fn debit(s: State<Partage>) -> debit::Vue {
 }
 
 #[tauri::command(async)]
+fn presence(s: State<Partage>, mac: String) -> Result<presence::Vue, String> {
+    let reseau = s.cle_reseau();
+    texte(presence::lire(&s.base(), &reseau, &mac))
+}
+
+#[tauri::command(async)]
 fn definir_appareil(s: State<Partage>, mac: String, nom: String, genre: String, statut: String) -> Result<(), String> {
     if !["connu", "a_identifier", "surveille"].contains(&statut.as_str()) {
         return Err("Statut inconnu".into());
@@ -920,7 +927,7 @@ fn main() {
                 .with_filename(fichier_fenetre)
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![etat, debit, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme, empreinte, maj::chercher_maj, maj::installer_maj, maj::page_maj, rapport, enregistrer_rapport, rapport::page_problemes])
+        .invoke_handler(tauri::generate_handler![etat, debit, presence, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme, empreinte, maj::chercher_maj, maj::installer_maj, maj::page_maj, rapport, enregistrer_rapport, rapport::page_problemes])
         .setup(move |app| {
             reprise?;
             std::fs::create_dir_all(&dossier)?;

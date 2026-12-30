@@ -194,6 +194,16 @@ code { font-family: Consolas, monospace; font-size: 13.5px; }
 .fiche dd { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; }
 .fiche .barres { width: 15px; }
 main .fiche section { display: grid; gap: 4px; margin: 0; padding: 10px 12px; border-radius: 10px; background: #ffffff0a; }
+.presence { display: grid; gap: 4px; margin-top: 4px; }
+.presence > div { display: grid; grid-template-columns: 50px 1fr; align-items: center; color: var(--doux); font-size: 12px; line-height: 14px; }
+.presence svg { width: 100%; height: 10px; border-radius: 3px; stroke: none; background: #ffffff08; }
+.presence .veille { fill: #39465a; }
+.presence .present { fill: var(--teinte); }
+.fiche .corps .heures { display: flex; justify-content: space-between; margin-left: 50px; font-size: 11px; }
+.fiche .corps .presence-legende { display: flex; gap: 14px; font-size: 12px; }
+.presence-legende span::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px; background: #ffffff14; }
+.presence-legende .present::before { background: var(--teinte); }
+.presence-legende .veille::before { background: #39465a; }
 .fiche h4 { margin: 0; font-size: 13px; font-weight: 600; }
 .fiche .reperer { margin: 0; }
 .inconnu { display: grid; gap: 8px; }
