@@ -21,13 +21,14 @@
 - **Programmes de ce PC** : lesquels sont joignables, lesquels parlent avec Internet, signature vérifiée, conseil pour chacun. Une application du Microsoft Store n'est souvent pas signée elle-même : Vigilune vérifie alors la signature de son paquet, puis que le fichier est bien celui d'origine. Les alertes disent qui a lancé le programme, avec sa signature, et, si Windows s'en souvient, quel site il contacte.
 - **Pièges connus** : fausse box (ARP spoofing), second distributeur d'adresses (DHCP), contact avec un réseau dangereux connu.
 - **Bloquer et débloquer** : un programme par le pare-feu de Windows ; un appareil par la box (Bbox, Freebox ou Livebox). Toujours après votre confirmation.
-- **Nouvel appareil = bloqué**, au choix et éteint au départ : la box coupe Internet à chaque nouvel arrivant, jusqu'à ce que vous disiez « C'est à moi ». À activer dans **Ma box**.
+- **Nouvel appareil = bloqué**, au choix et éteint au départ : la box coupe Internet à chaque nouvel arrivant, jusqu'à ce que vous disiez « C'est à moi ». À activer dans **Protection**.
 - **Mises à jour** : au démarrage, puis une fois par jour, Vigilune regarde si une nouvelle version est publiée et la propose. Rien ne s'installe sans votre clic, et un installeur qui n'est pas signé avec la clé du projet est refusé.
 
 | | |
 |---|---|
 | ![Accueil](docs/accueil.png) | ![Fiche d'un appareil](docs/fiche.png) |
-| ![Programmes](docs/programmes.png) | ![Ma box](docs/box.png) |
+| ![Appareils](docs/appareils.png) | ![Programmes](docs/programmes.png) |
+| ![Protection](docs/protection.png) | ![Ma box](docs/box.png) |
 
 ## Installer
 

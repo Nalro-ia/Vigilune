@@ -8,18 +8,31 @@ import { allure, Carte, ICONES } from "./Carte";
 import { Debits } from "./Debit";
 import { Presence } from "./Presence";
 
-type Page = "reseau" | "journal" | "parametres";
+type Page = "accueil" | "appareils" | "programmes" | "protection" | "box" | "journal" | "parametres";
 type Agir = (action: Promise<unknown>) => void;
-type Onglet = "voir" | "reseau" | "internet" | "local" | "bloques";
+type Onglet = "voir" | "reseau" | "internet" | "local";
 
 const EN_LIGNE = 5 * 60;
 
+const PAGES: [Page, string, ReactNode][] = [
+  ["accueil", "Accueil", <path d="m3 11.5 9-8 9 8M5.500 9.500V20h13V9.500M10 20v-6h4v6" />],
+  ["appareils", "Appareils", <><rect x="2.500" y="4" width="13" height="10" rx="1.500" /><path d="M6 18.500h6M9 14v4.500" /><rect x="15" y="9.500" width="6.500" height="11" rx="1.500" /></>],
+  ["programmes", "Programmes", <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M7 13l2.500 2L7 17M12 17h4" /></>],
+  ["protection", "Protection", <path d="M12 2.800 4.500 5.500v6c0 4.700 3 8 7.500 9.700 4.500-1.700 7.500-5 7.500-9.700v-6ZM8.700 12l2.300 2.300 4.300-4.600" />],
+  ["box", "Ma box", <><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 16.500h.01M10.500 16.500h.01M8.500 9.500a5 5 0 0 1 7 0M6 6.500a9 9 0 0 1 12 0" /></>],
+  ["journal", "Journal", <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />],
+  ["parametres", "Paramètres", <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5" />],
+];
+
 export default function App() {
   const [etat, setEtat] = useState<Etat | null>(null);
-  const [page, setPage] = useState<Page>("reseau");
+  const [page, setPage] = useState<Page>("accueil");
   const [erreur, setErreur] = useState("");
   const [onglet, setOnglet] = useState<Onglet | null>(null);
   const [plusTard, setPlusTard] = useState("");
+  const contenu = useRef<HTMLElement>(null);
+  // Chaque page s'ouvre par le haut.
+  useEffect(() => { contenu.current?.scrollTo(0, 0); }, [page]);
 
   const charger = useCallback(() => {
     lireEtat().then(setEtat, (e) => setErreur(String(e)));
@@ -45,10 +58,14 @@ export default function App() {
 
   const aVoir = portesAVoir(etat);
   const portesBox = etat.ouvertures.filter((o) => o.nouveau).length;
-  /** Descend jusqu'à une partie de la page Réseau, en y revenant d'abord s'il le faut. */
-  const aller = (partie: string) => {
-    setPage("reseau");
-    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(partie)?.scrollIntoView({ block: "start" })));
+  const traiter = aTraiter(etat, aVoir);
+  /** Ce qui attend l'utilisateur sur chaque page. L'accueil les réunit. */
+  const attente: Partial<Record<Page, [number, string]>> = {
+    accueil: [traiter.nombre, "à traiter"],
+    appareils: [traiter.nouveaux.length + traiter.services.length, "à vérifier"],
+    programmes: [traiter.actifs.length, "à vérifier"],
+    protection: [Number(etat.barrage && !etat.box.connectee), "blocage en panne"],
+    box: [portesBox, "nouvelles portes"],
   };
   const probleme = erreur || etat.erreur;
 
@@ -59,12 +76,16 @@ export default function App() {
           <Lune />
           <span>Vigilune</span>
         </div>
-        <button className={page === "reseau" ? "actif" : ""} aria-current={page === "reseau" ? "page" : undefined} onClick={() => aller("haut")}>Réseau</button>
-        <button className="partie-lien" onClick={() => aller("programmes")}>Programmes{aVoir.some(enAlerte) && <span className="pastille">{aVoir.filter(enAlerte).length}</span>}</button>
-        <button className="partie-lien" onClick={() => aller("box")}>Ma box{portesBox > 0 && <span className="pastille">{portesBox}</span>}</button>
-        {([["journal", "Journal"], ["parametres", "Paramètres"]] as [Page, string][]).map(([cle, nom]) => (
-          <button key={cle} className={page === cle ? "actif" : ""} aria-current={page === cle ? "page" : undefined} onClick={() => setPage(cle)}>{nom}</button>
-        ))}
+        {PAGES.map(([cle, nom, icone]) => {
+          const [n, quoi] = attente[cle] ?? [0, ""];
+          return (
+            <button key={cle} className={`${cle} ${page === cle ? "actif" : ""}`} aria-current={page === cle ? "page" : undefined} onClick={() => setPage(cle)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">{icone}</svg>
+              <span>{nom}</span>
+              {n > 0 && <span className={`pastille ${cle === "accueil" ? etat.niveau : ""}`} title={`${n} ${quoi}`}>{n}</span>}
+            </button>
+          );
+        })}
         <p className="pied">
           {etat.demo && <><b>Démonstration, données inventées</b><br /></>}
           {etat.maintenant - etat.dernier_passage < 15 ? "Veille active" : "Veille en attente"}
@@ -72,17 +93,19 @@ export default function App() {
           La fermer la range près de l'horloge.
         </p>
       </nav>
-      <main>
+      <main ref={contenu}>
         {probleme && <p className="probleme" role="alert">{probleme} {page !== "parametres" && <button className="lien" onClick={() => setPage("parametres")}>Signaler ce problème</button>}</p>}
         {etat.nouvelle && etat.nouvelle.version !== plusTard && <MiseAJour {...etat.nouvelle} plusTard={() => setPlusTard(etat.nouvelle!.version)} />}
-        {page === "reseau" && (
+        {page === "accueil" && (
           <>
             {etat.ailleurs && <Foyer {...etat.ailleurs} agir={agir} />}
-            <Reseau etat={etat} aVoir={aVoir} agir={agir} programmes={(o) => { setOnglet(o); aller("programmes"); }} />
-            <Programmes etat={etat} aVoir={aVoir} agir={agir} onglet={onglet} setOnglet={setOnglet} />
-            <MaBox etat={etat} agir={agir} />
+            <Accueil etat={etat} traiter={traiter} agir={agir} aller={setPage} programmes={(o) => { setOnglet(o); setPage("programmes"); }} />
           </>
         )}
+        {page === "appareils" && <Appareils etat={etat} agir={agir} />}
+        {page === "programmes" && <Programmes etat={etat} aVoir={aVoir} agir={agir} onglet={onglet} setOnglet={setOnglet} />}
+        {page === "protection" && <Protection etat={etat} agir={agir} aller={setPage} />}
+        {page === "box" && <MaBox etat={etat} agir={agir} />}
         {page === "journal" && <Journal etat={etat} />}
         {page === "parametres" && <Parametres etat={etat} setErreur={setErreur} />}
       </main>
@@ -225,6 +248,17 @@ const servicesAVoir = (e: Etat) => e.services
   .filter((s) => !s.accepte && s.niveau !== "info" && !e.appareils.some((a) => a.mac === s.mac && a.bloque))
   .sort((a, b) => ORDRE[a.niveau] - ORDRE[b.niveau]);
 
+/** Tout ce qui attend une décision, quelle que soit la page d'où cela vient. */
+function aTraiter(etat: Etat, aVoir: Porte[][]) {
+  const actifs = aVoir.filter(enAlerte), graves = actifs.filter((g) => g[0].niveau === "critique");
+  const nouveaux = etat.appareils.filter((a) => a.nouveau && (!a.bloque || a.auto));
+  const intrusions = etat.evenements.filter((e) => e.categorie === "intrusion" && e.id > etat.intrusions_lues);
+  const services = servicesAVoir(etat), portesBox = etat.ouvertures.filter((o) => o.nouveau).length;
+  return { actifs, graves, nouveaux, intrusions, services, portesBox, nombre: actifs.length + nouveaux.length + intrusions.length + services.length + portesBox };
+}
+
+const present = (e: Etat, a: Appareil) => a.derniere_vue > e.maintenant - EN_LIGNE;
+
 /** Le logo, en plus simple. Son centre prend la couleur du moment : bleu, orange ou rouge. */
 function Lune() {
   return (
@@ -254,14 +288,13 @@ function Titre({ children, note, action }: { children: ReactNode; note?: ReactNo
   );
 }
 
-/** Le titre d'une grande partie de la page Réseau. */
-function Partie({ id, titre, note, children }: { id: string; titre: string; note?: ReactNode; children: ReactNode }) {
+/** Le nom d'une ligne : un clic montre ou cache ses détails. */
+function Deplier({ nom, ouvert, changer }: { nom: string; ouvert: boolean; changer: (o: boolean) => void }) {
   return (
-    <section className="partie" id={id}>
-      <h2>{titre}</h2>
-      {note && <p className="note">{note}</p>}
-      {children}
-    </section>
+    <button className="deplier" aria-expanded={ouvert} title={ouvert ? "Cacher les détails" : "Voir les détails"} onClick={() => changer(!ouvert)}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+      <strong>{nom}</strong>
+    </button>
   );
 }
 
@@ -284,26 +317,18 @@ function BoutonScan({ etat, agir, texte = "Chercher maintenant" }: { etat: Etat;
   );
 }
 
-function Reseau({ etat, aVoir, agir, programmes }: { etat: Etat; aVoir: Porte[][]; agir: Agir; programmes: (o: Onglet) => void }) {
-  const nouveaux = etat.appareils.filter((a) => a.nouveau && (!a.bloque || a.auto));
-  const actifs = aVoir.filter(enAlerte), graves = actifs.filter((g) => g[0].niveau === "critique"), autres = actifs.length - graves.length;
-  const intrusions = etat.evenements.filter((e) => e.categorie === "intrusion" && e.id > etat.intrusions_lues);
-  const present = (a: Appareil) => a.derniere_vue > etat.maintenant - EN_LIGNE;
-  const enLigne = etat.appareils.filter(present), bloques = etat.appareils.filter((a) => a.bloque);
+function Accueil({ etat, traiter, agir, aller, programmes }: { etat: Etat; traiter: ReturnType<typeof aTraiter>; agir: Agir; aller: (p: Page) => void; programmes: (o: Onglet) => void }) {
+  const { actifs, graves, nouveaux, intrusions, services, portesBox } = traiter;
+  const autres = actifs.length - graves.length;
+  const enLigne = etat.appareils.filter((a) => present(etat, a)), bloques = etat.appareils.filter((a) => a.bloque);
   const aIdentifier = etat.appareils.filter((a) => a.statut === "a_identifier");
-  const portesBox = etat.ouvertures.filter((o) => o.nouveau);
   const exposees = etat.portes.filter((p) => p.ouverte && p.exposee && p.sens === "ecoute").length;
-  const services = servicesAVoir(etat);
-  const examines = etat.appareils.filter((a) => a.examen).length;
-  const { distributeurs } = etat;
-  const box = laBox(etat);
-  const seule = distributeurs.liste.length === 1 && distributeurs.liste[0] === box?.ip;
   const premiere = (!etat.dernier_passage || (etat.reseau !== "" && !etat.dernier_scan)) && etat.niveau === "calme";
   const compter = (n: number, un: string, plusieurs: string) => (n ? [`${n} ${n > 1 ? plusieurs : un}`] : []);
   const points = [
     ...compter(intrusions.length, "alerte réseau", "alertes réseau"),
     ...compter(nouveaux.length, "nouvel appareil", "nouveaux appareils"),
-    ...compter(portesBox.length, "porte ouverte dans la box", "portes ouvertes dans la box"),
+    ...compter(portesBox, "porte ouverte dans la box", "portes ouvertes dans la box"),
     ...compter(services.length, "porte à vérifier sur vos appareils", "portes à vérifier sur vos appareils"),
     ...compter(actifs.length, "programme à vérifier", "programmes à vérifier"),
   ];
@@ -313,22 +338,11 @@ function Reseau({ etat, aVoir, agir, programmes }: { etat: Etat; aVoir: Porte[][
     critique: ["Alerte importante", `À vérifier maintenant : ${points.join(", ")}.`],
   }[etat.niveau];
 
-  const [page, setPage] = useState(false);
-  const groupes: [string, Appareil["statut"]][] = [
-    ["Surveillés", "surveille"],
-    ["À identifier", "a_identifier"],
-    ["Appareils de la maison", "connu"],
-  ];
   const apprend = etat.fin_apprentissage > etat.maintenant;
-  const [vue, setVue] = useState(() => localStorage.getItem("vue") ?? "carte");
   const [choisi, setChoisi] = useState("");
   // Un bouton plutôt que le réglage de Windows : celui-ci est souvent coupé pour alléger le PC, et figerait la carte.
   const [anime, setAnime] = useState(() => localStorage.getItem("anime") !== "non");
   const appareil = etat.appareils.find((a) => a.mac === choisi);
-  const voir = (v: string) => {
-    localStorage.setItem("vue", v);
-    setVue(v);
-  };
   // Un clic sur un chiffre fait briller ces appareils-là quelques secondes.
   const [montre, setMontre] = useState("");
   useEffect(() => {
@@ -337,7 +351,6 @@ function Reseau({ etat, aVoir, agir, programmes }: { etat: Etat; aVoir: Porte[][
     return () => clearTimeout(fin);
   }, [montre]);
   const montrer = (quoi: string) => {
-    voir("carte");
     setChoisi("");
     setMontre(montre === quoi ? "" : quoi);
     requestAnimationFrame(() => document.querySelector(".carte")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
@@ -364,14 +377,15 @@ function Reseau({ etat, aVoir, agir, programmes }: { etat: Etat; aVoir: Porte[][
         </div>
         <Debits />
       </header>
-      {(alertes.length > 0 || autres > 0) && (
+      {(alertes.length > 0 || autres > 0 || portesBox > 0) && (
         <section className="a-traiter">
           <div className="rang">
-            <h2>À traiter <span className="nombre">{alertes.length || ""}</span></h2>
+            <h2>À traiter <span className="nombre">{traiter.nombre}</span></h2>
             {intrusions.length > 0 && <button onClick={() => agir(intrusionsLues())}>J'ai vérifié {intrusions.length > 1 ? `les ${intrusions.length} alertes réseau` : "l'alerte réseau"}</button>}
           </div>
           {alertes.length > 0 && <Lignes de={alertes} max={3} ligne={([, , ligne]) => ligne} />}
           {autres > 0 && <p className="renvoi">{autres} {autres > 1 ? "programmes" : "programme"} de ce PC à vérifier, sans urgence. <button className="lien" onClick={() => programmes("voir")}>Les voir</button></p>}
+          {portesBox > 0 && <p className="renvoi">{portesBox} {portesBox > 1 ? "nouvelles portes ouvertes" : "nouvelle porte ouverte"} à Internet dans la box. <button className="lien" onClick={() => aller("box")}>Voir</button></p>}
         </section>
       )}
       <div className="filtres barre">
@@ -382,17 +396,14 @@ function Reseau({ etat, aVoir, agir, programmes }: { etat: Etat; aVoir: Porte[][
           <button title="Voir ces programmes" onClick={() => programmes("reseau")}><b>{exposees}</b> {exposees > 1 ? "portes ouvertes" : "porte ouverte"} sur ce PC</button>
         </div>
         <div className="commandes">
-          {vue === "carte" && <button className={anime ? "actif" : ""} aria-pressed={anime} onClick={() => { localStorage.setItem("anime", anime ? "non" : "oui"); setAnime(!anime); }}>Animation</button>}
-          {[["carte", "Carte"], ["liste", "Liste"]].map(([c, nom]) => <button key={c} aria-pressed={vue === c} className={vue === c ? "actif" : ""} onClick={() => voir(c)}>{nom}</button>)}
-          <button aria-expanded={page} onClick={() => setPage(!page)}>Reconnaître un téléphone</button>
+          <button className={anime ? "actif" : ""} aria-pressed={anime} onClick={() => { localStorage.setItem("anime", anime ? "non" : "oui"); setAnime(!anime); }}>Animation</button>
           <BoutonScan etat={etat} agir={agir} />
         </div>
       </div>
-      {page && <PageTelephone fermer={() => setPage(false)} />}
       {etat.appareils.length === 0 && etat.reseau && <p className="vide">La première recherche prend quelques secondes.</p>}
-      {vue === "carte" && etat.appareils.length > 0 && (
+      {etat.appareils.length > 0 && (
         <section className="vue-carte">
-          <Carte etat={etat} anime={anime} alertes={new Set(services.map((s) => s.mac))} montres={montres} enLigne={present} choisi={choisi} choisir={setChoisi}
+          <Carte etat={etat} anime={anime} alertes={new Set(services.map((s) => s.mac))} montres={montres} enLigne={(a) => present(etat, a)} choisi={choisi} choisir={setChoisi}
             fiche={appareil && <Fiche a={appareil} etat={etat} agir={agir} fermer={() => setChoisi("")} />} />
           <p className="legende">
               <span className="connu">De la maison</span><span className="a_identifier">À identifier</span><span className="surveille">Surveillé</span><span className="bloque">Bloqué</span><span className="absent">Hors ligne</span>
@@ -403,19 +414,8 @@ function Reseau({ etat, aVoir, agir, programmes }: { etat: Etat; aVoir: Porte[][
       <p className="note recherche">
         {etat.reseau ? (etat.dernier_scan ? `Dernière recherche ${quand(etat.dernier_scan, etat.maintenant)}, puis chaque minute.` : "Première recherche complète en cours, environ 30 secondes.") : etat.ailleurs ? "" : "Aucun réseau domestique trouvé sur ce PC."}
         {apprend && ` Première journée : les appareils découverts jusqu'au ${quand(etat.fin_apprentissage, etat.fin_apprentissage + 9e4)} sont ajoutés sans alerte. Ensuite, chaque nouvel arrivant vous sera signalé.`}
-        {distributeurs.quand > 0 && (seule ? " Seule votre box distribue les adresses : c'est normal." : distributeurs.liste.length === 0 ? " Personne n'a répondu à la question « qui distribue les adresses ? » ; Vigilune la repose toutes les cinq minutes." : ` Adresses distribuées par ${distributeurs.liste.join(" et ")}.`)}
-        {examines > 0 && ` ${examines} ${examines > 1 ? "appareils examinés" : "appareil examiné"}${etat.examen_en_cours ? ", examen en cours" : ""}.`}
         {aIdentifier.length > 0 && " Donnez un nom aux appareils orange : un inconnu se repérera ensuite au premier coup d'œil."}
       </p>
-      {vue !== "carte" && groupes.map(([titre, statut]) => {
-        const liste = etat.appareils.filter((a) => a.statut === statut).sort((a, b) => ip(a.ip) - ip(b.ip));
-        return liste.length > 0 && (
-          <section key={statut}>
-            <h2>{titre} <span className="nombre">{liste.length}</span></h2>
-            <ul className="liste">{liste.map((a) => <LigneAppareil key={a.mac} a={a} etat={etat} agir={agir} />)}</ul>
-          </section>
-        );
-      })}
     </>
   );
 }
@@ -440,6 +440,46 @@ function LigneService({ s, etat, agir }: { s: Service; etat: Etat; agir: Agir })
 }
 
 const examine = (e: Etat, a: Appareil) => e.examen_en_cours === a.mac || e.examens_demandes.includes(a.mac);
+
+type Tri = "tous" | "ligne" | "a_identifier" | "surveille" | "bloques" | "wifi";
+
+/** Tous les appareils de la maison, un par ligne. */
+function Appareils({ etat, agir }: { etat: Etat; agir: Agir }) {
+  const [choix, setChoix] = useState<Tri>("tous");
+  const [mot, setMot] = useState("");
+  const [telephone, setTelephone] = useState(false);
+  const rang = (a: Appareil) => (a.nouveau ? 0 : a.statut === "a_identifier" ? 1 : 2);
+  const tous = [...etat.appareils].sort((a, b) => Number(present(etat, b)) - Number(present(etat, a)) || rang(a) - rang(b) || ip(a.ip) - ip(b.ip));
+  const vues: Record<Tri, [string, Appareil[]]> = {
+    tous: ["Tous", tous],
+    ligne: ["En ligne", tous.filter((a) => present(etat, a))],
+    a_identifier: ["À identifier", tous.filter((a) => a.statut === "a_identifier")],
+    surveille: ["Surveillés", tous.filter((a) => a.statut === "surveille")],
+    bloques: ["Bloqués", tous.filter((a) => a.bloque)],
+    wifi: ["Qualité du Wi-Fi", tous.filter((a) => a.mesure && a.lien === "Wi-Fi")],
+  };
+  // Un filtre vide disparaît : celui qu'on regardait laisse alors la place à la liste complète.
+  const vue = vues[choix][1].length ? choix : "tous";
+  const cherche = mot.trim().toLowerCase();
+  const liste = cherche ? tous.filter((a) => `${nomAppareil(a)} ${TYPES[a.type] ?? ""} ${a.marque} ${a.modele} ${a.nom_reseau} ${a.ip} ${a.mac}`.toLowerCase().includes(cherche)) : vues[vue][1];
+  return (
+    <>
+      <Titre note="Tout ce qui est branché à la maison. Cliquez sur un nom pour ses détails et ses heures de présence."
+        action={<div className="commandes"><button aria-expanded={telephone} onClick={() => setTelephone(!telephone)}>Reconnaître un téléphone</button><BoutonScan etat={etat} agir={agir} /></div>}>Appareils</Titre>
+      {telephone && <PageTelephone fermer={() => setTelephone(false)} />}
+      <div className="filtres">
+        {(Object.keys(vues) as Tri[]).filter((c) => c === "tous" || vues[c][1].length > 0).map((c) => {
+          const actif = vue === c && !cherche;
+          return <button key={c} aria-pressed={actif} className={actif ? "actif" : ""} onClick={() => { setChoix(c); setMot(""); }}>{vues[c][0]} <span className="nombre">{vues[c][1].length}</span></button>;
+        })}
+        <input type="search" aria-label="Rechercher un appareil" placeholder="Rechercher un appareil…" value={mot} onChange={(e) => setMot(e.target.value)} />
+      </div>
+      {vue === "wifi" && !cherche ? <MesureWifi etat={etat} agir={agir} />
+        : liste.length ? <ul className="liste">{liste.map((a) => <LigneAppareil key={a.mac} a={a} etat={etat} agir={agir} />)}</ul>
+        : <p className="vide">{cherche ? "Aucun appareil ne correspond." : etat.reseau ? "La première recherche prend quelques secondes." : "Aucun réseau surveillé pour l'instant."}</p>}
+    </>
+  );
+}
 
 /** Le résultat de l'examen, dans la fiche de l'appareil. */
 function Examen({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir }) {
@@ -613,7 +653,7 @@ function Fiche({ a, etat, agir, fermer }: { a: Appareil; etat: Etat; agir: Agir;
             {signal?.note === "faible" && <p>{signal.conseil}</p>}
             <section>
               <h4>Sécurité</h4>
-              {moi ? <p>Surveillé de l'intérieur, programme par programme, plus bas dans la page.</p> : <Examen a={a} etat={etat} agir={agir} />}
+              {moi ? <p>Surveillé de l'intérieur, programme par programme, dans l'onglet « Programmes ».</p> : <Examen a={a} etat={etat} agir={agir} />}
             </section>
             <section>
               <h4>Présence sur 7 jours</h4>
@@ -638,6 +678,7 @@ function Fiche({ a, etat, agir, fermer }: { a: Appareil; etat: Etat; agir: Agir;
 }
 
 function LigneAppareil({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir }) {
+  const [ouvert, setOuvert] = useState(false);
   const [edition, setEdition] = useState(false);
   const [aide, setAide] = useState(false);
   const [blocage, setBlocage] = useState(false);
@@ -646,6 +687,7 @@ function LigneAppareil({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir 
   const enLigne = direct ?? a.derniere_vue > etat.maintenant - EN_LIGNE;
   // Ce PC est déjà surveillé de l'intérieur, programme par programme.
   const moi = etat.ce_pc === a.mac, box = a.mac === laBox(etat)?.mac;
+  const risques = servicesAVoir(etat).filter((s) => s.mac === a.mac).length;
 
   if (edition) {
     return (
@@ -658,16 +700,24 @@ function LigneAppareil({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir 
     <li className={a.bloque ? "critique" : a.nouveau ? "attention" : ""}>
       <span className={`voyant ${enLigne ? "allume" : ""}`} title={enLigne ? "En ligne" : "Hors ligne"} />
       <div className="corps">
-        <strong>{nomAppareil(a)}</strong>
+        <Deplier nom={nomAppareil(a)} ouvert={ouvert} changer={setOuvert} />
         <span className="etiquette">{TYPES[a.type] ?? "Autre"}</span>
+        {a.statut === "surveille" && <span className="etiquette">Surveillé</span>}
         {a.bloque > 0 && <span className="etiquette">Bloqué</span>}
+        {risques > 0 && <span className="etiquette alerte">{risques > 1 ? `${risques} portes à vérifier` : "1 porte à vérifier"}</span>}
         <p>
           {a.nom ? a.modele || a.marque || "Marque masquée" : piste(a)}
-          {" · "}{enLigne ? `en ligne${a.lien ? (a.lien === "câble" ? " par câble" : " en Wi-Fi") : ""}` : `vu ${quand(a.derniere_vue, etat.maintenant)}`}
+          {" · "}{enLigne ? `${moi ? "ce PC, " : ""}en ligne${a.lien ? (a.lien === "câble" ? " par câble" : " en Wi-Fi") : ""}` : `vu ${quand(a.derniere_vue, etat.maintenant)}`}
         </p>
-        <p className="technique">{a.ip} · {a.mac}{(a.marque || !box) && ` · ${a.marque || "marque masquée"}`} · découvert {quand(a.premiere_vue, etat.maintenant)}</p>
         {a.auto && a.bloque > 0 && <p className="a-voir"><b>Internet coupé d'office</b> {quand(a.bloque, etat.maintenant)}, car c'est un nouvel appareil. S'il est à vous, « C'est à moi » le lui rend.</p>}
-        {!moi && <Examen a={a} etat={etat} agir={agir} />}
+        {ouvert && (
+          <div className={`details ${allure(a, enLigne)}`}>
+            <p className="technique">{a.ip} · {a.mac}{(a.marque || !box) && ` · ${a.marque || "marque masquée"}`} · découvert {quand(a.premiere_vue, etat.maintenant)}</p>
+            {moi ? <p>Surveillé de l'intérieur, programme par programme, dans l'onglet « Programmes ».</p> : <Examen a={a} etat={etat} agir={agir} />}
+            <h4>Présence sur 7 jours</h4>
+            <Presence mac={a.mac} maintenant={etat.maintenant} />
+          </div>
+        )}
         {aide && <Inconnu a={a} etat={etat} agir={agir} direct={direct} setDirect={setDirect} aMoi={() => { setAide(false); setEdition(true); }} bloquer={() => setBlocage(true)} fermer={() => setAide(false)} />}
         {blocage && <BlocageAppareil a={a} etat={etat} agir={agir} fermer={() => { setBlocage(false); setAide(false); }} />}
       </div>
@@ -768,33 +818,30 @@ function PageTelephone({ fermer }: { fermer: () => void }) {
 function Programmes({ etat, aVoir, agir, onglet, setOnglet }: { etat: Etat; aVoir: Porte[][]; agir: Agir; onglet: Onglet | null; setOnglet: (o: Onglet) => void }) {
   const [mot, setMot] = useState("");
   const seul = (liste: Porte[]) => liste.map((p) => [p]);
-  const coupes = etat.bloques.map((c) => etat.portes.filter((p) => p.chemin.toLowerCase() === c).slice(0, 1));
   const vues: Record<Onglet, [string, Porte[][], number]> = {
     voir: ["À vérifier", aVoir, aVoir.length],
     reseau: ["Ouverts au réseau", seul(etat.portes.filter((p) => p.sens === "ecoute" && p.exposee && p.ouverte)), 0],
     internet: ["Parlent avec Internet", seul(etat.portes.filter((p) => p.sens === "sortie")), 0],
     local: ["Limités à ce PC", seul(etat.portes.filter((p) => p.sens === "ecoute" && !p.exposee && p.ouverte)), 0],
-    bloques: ["Bloqués", coupes.filter((g) => g.length), etat.bloques.length],
   };
-  const vue = onglet && (onglet !== "bloques" || etat.bloques.length) ? onglet : aVoir.length ? "voir" : "reseau";
+  const vue = onglet ? onglet : aVoir.length ? "voir" : "reseau";
   const cherche = mot.trim().toLowerCase();
   // La recherche fouille tous les onglets, y compris les portes refermées.
   const liste = cherche ? seul(etat.portes.filter((p) => `${p.programme} ${p.port} ${p.editeur} ${p.service} ${p.chemin}`.toLowerCase().includes(cherche))) : vues[vue][1];
-  const oublies = vue === "bloques" && !cherche ? etat.bloques.filter((_, i) => !coupes[i].length) : [];
   return (
-    <Partie id="programmes" titre="Programmes" note="Ce que les programmes de ce PC ouvrent ou contactent, vérifié toutes les 2 secondes.">
+    <>
+      <Titre note="Ce que les programmes de ce PC ouvrent ou contactent, vérifié toutes les 2 secondes. Cliquez sur un nom pour ses détails.">Programmes</Titre>
       <div className="filtres">
-        {(Object.keys(vues) as Onglet[]).filter((c) => c !== "bloques" || etat.bloques.length > 0).map((c) => {
+        {(Object.keys(vues) as Onglet[]).map((c) => {
           const actif = vue === c && !cherche;
           return <button key={c} aria-pressed={actif} className={actif ? "actif" : ""} onClick={() => { setOnglet(c); setMot(""); }}>{vues[c][0]} <span className="nombre">{vues[c][2] || vues[c][1].length}</span></button>;
         })}
         <input type="search" aria-label="Rechercher dans tous les programmes" placeholder="Rechercher partout…" value={mot} onChange={(e) => setMot(e.target.value)} />
       </div>
       {cherche && <p className="note" role="status">{liste.length ? `${liste.length} ${liste.length > 1 ? "résultats" : "résultat"} dans tous les programmes.` : "Aucun résultat, dans aucun onglet."}</p>}
-      {!cherche && liste.length + oublies.length === 0 && <p className="vide">Rien ici pour le moment.</p>}
-      {liste.length > 0 && <Lignes key={cherche ? "recherche" : vue} de={liste} ligne={(g) => <LignePorte key={g[0].cle} g={g} etat={etat} agir={agir} />} />}
-      {oublies.length > 0 && <ul className="liste">{oublies.map((c) => <li key={c}><div className="corps"><strong>{c.split("\\").pop()}</strong><p className="technique">{c}</p></div><div className="actions"><BoutonProgramme chemin={c} nom={c.split("\\").pop()!} bloque agir={agir} /></div></li>)}</ul>}
-    </Partie>
+      {!cherche && liste.length === 0 && <p className="vide">Rien ici pour le moment.</p>}
+      {liste.length > 0 && <Lignes max={12} key={cherche ? "recherche" : vue} de={liste} ligne={(g) => <LignePorte key={g[0].cle} g={g} etat={etat} agir={agir} />} />}
+    </>
   );
 }
 
@@ -840,23 +887,30 @@ function Empreinte({ chemin }: { chemin: string }) {
 /** Un programme, avec une ou plusieurs de ses portes. */
 function LignePorte({ g, etat, agir }: { g: Porte[]; etat: Etat; agir: Agir }) {
   const [p] = g;
+  // Un danger en cours montre tout de suite quoi faire ; le reste tient en trois lignes.
+  const [ouvert, setOuvert] = useState(p.niveau === "critique" && p.statut === "a_verifier" && !p.bloque);
   const accepte = p.statut === "autorise", risque = p.niveau !== "info" && !p.bloque;
   const arrete = !g.some((x) => x.ouverte), calme = arrete && !enAlerte(g);
+  const arretee = risque && p.statut === "a_verifier" && arrete;
   const lieu = (x: Porte) => (x.sens === "sortie" ? `Dernier contact : ${x.site ? `${x.site} (${x.adresse})` : x.adresse}, porte ${x.port}` : `Porte ${x.port} (${x.proto}), ${x.exposee ? "ouverte au réseau" : "limitée à ce PC"}`);
   const decider = (statut: Porte["statut"]) => agir(Promise.all(g.map((x) => definirPorte(x.cle, statut))));
   return (
     <li className={accepte || calme || p.bloque ? "" : p.niveau}>
       <div className="corps">
-        <strong>{p.programme}</strong>
+        <Deplier nom={p.programme} ouvert={ouvert} changer={setOuvert} />
         {p.service && <span className="etiquette" title={p.service}>{p.service.split(", ")[0]}</span>}
         {p.bloque ? <span className="etiquette">Bloqué</span> : accepte ? <span className="etiquette">Accepté</span> : p.statut === "regle" && arrete ? <span className="etiquette">Réglé</span> : null}
-        {risque && p.statut === "a_verifier" && arrete && <p className="arrete">{calme ? "Arrêté, plus de danger pour l'instant." : "Arrêté, mais il était risqué et a pu agir avant : à vérifier."}</p>}
-        <p className="quoi">{p.quoi}</p>
-        {[...new Set(g.map((x) => x.raison))].map((r) => <p key={r}>{r}</p>)}
-        {risque && [...new Set(g.map((x) => x.lanceur))].filter(Boolean).map((l) => <p key={l}><b>{l}</b></p>)}
-        {risque && !accepte && !calme && <p><b>Que faire ?</b> {p.conseil}</p>}
-        <p className="technique">{g.map((x) => <span className="ligne" key={x.cle}>{lieu(x)} · {x.ouverte ? "actif" : `vu ${quand(x.derniere_vue, etat.maintenant)}`}</span>)}{p.chemin}</p>
-        {risque && p.signature !== "valide" && /^[a-z]:\\/i.test(p.chemin) && <Empreinte chemin={p.chemin} />}
+        {arretee && <p className="arrete">{calme ? "Arrêté, plus de danger pour l'instant." : "Arrêté, mais il était risqué et a pu agir avant : à vérifier."}</p>}
+        {(ouvert || (!arretee && !risque)) && <p className="quoi">{p.quoi}</p>}
+        {(ouvert || (!arretee && risque)) && [...new Set(g.map((x) => x.raison))].slice(0, ouvert ? undefined : 1).map((r) => <p key={r}>{r}</p>)}
+        {ouvert ? (
+          <>
+            {risque && [...new Set(g.map((x) => x.lanceur))].filter(Boolean).map((l) => <p key={l}><b>{l}</b></p>)}
+            {risque && !accepte && !calme && <p><b>Que faire ?</b> {p.conseil}</p>}
+            <p className="technique">{g.map((x) => <span className="ligne" key={x.cle}>{lieu(x)} · {x.ouverte ? "actif" : `vu ${quand(x.derniere_vue, etat.maintenant)}`}</span>)}{p.chemin}</p>
+            {risque && p.signature !== "valide" && /^[a-z]:\\/i.test(p.chemin) && <Empreinte chemin={p.chemin} />}
+          </>
+        ) : <p className="technique resume" title={p.chemin}>{risque && p.chemin ? p.chemin : lieu(p)}</p>}
       </div>
       <div className="actions">
         {risque && p.statut === "a_verifier" && arrete && <button className="principal" title="Enlève cette ligne. Nouvelle alerte si le programme revient." onClick={() => decider("regle")}>C'est réglé</button>}
@@ -895,9 +949,10 @@ function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
   const [refus, setRefus] = useState("");
   if (!box.presente) {
     return (
-      <Partie id="box" titre="Ma box">
+      <>
+        <Titre>Ma box</Titre>
         <p className="vide">{!etat.reseau ? "Aucun réseau surveillé pour l'instant." : etat.dernier_scan ? <>Votre box ne répond pas aux questions de Vigilune : l'UPnP y est sans doute coupé, ce qui est plutôt une bonne chose. Ses réglages sont à l'adresse <code>http://{etat.passerelle}</code>.</> : "Recherche de la box en cours…"}</p>
-      </Partie>
+      </>
     );
   }
   const connecter = async () => {
@@ -913,11 +968,11 @@ function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
   const actives = ouvertures.filter((o) => o.active);
   const eteintes = ouvertures.filter((o) => !o.active);
   return (
-    <Partie id="box" titre="Ma box" note={box.pilotable ? `${nomBox(box)}${box.version ? `, version ${box.version}` : ""}. Vigilune la lit, et n'y change rien, sauf pour bloquer un appareil.` : `${box.modele || (boitier ? nomAppareil(boitier) : "Box Internet")}. Vigilune la lit sans rien y changer.`}>
-      {box.connectee && <MesureWifi etat={etat} agir={agir} />}
+    <>
+      <Titre note={box.pilotable ? `${nomBox(box)}${box.version ? `, version ${box.version}` : ""}. Vigilune la lit, et n'y change rien, sauf pour bloquer un appareil.` : `${box.modele || (boitier ? nomAppareil(boitier) : "Box Internet")}. Vigilune la lit sans rien y changer.`}>Ma box</Titre>
       <section>
         <div className="rang">
-          <h3>Portes ouvertes à Internet <span className="nombre">{actives.length}</span></h3>
+          <h2>Portes ouvertes à Internet <span className="nombre">{actives.length}</span></h2>
           {ouvertures.some((o) => o.nouveau) && <button onClick={() => agir(ouverturesLues())}>J'ai vérifié</button>}
         </div>
         {!box.complete && <p className="note">Seulement celles que les appareils ont demandées (UPnP). {box.pilotable ? "Pour voir aussi les règles ajoutées à la main, connectez Vigilune à la box ci-dessous." : <>Les règles ajoutées à la main se voient dans la box : <code>http://{etat.passerelle}</code>.</>}</p>}
@@ -926,15 +981,13 @@ function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
       </section>
       {eteintes.length > 0 && (
         <section>
-          <h3>Anciennes règles désactivées <span className="nombre">{eteintes.length}</span></h3>
+          <h2>Anciennes règles désactivées <span className="nombre">{eteintes.length}</span></h2>
           <ul className="liste">{eteintes.map((o) => <LigneOuverture key={o.cle} o={o} etat={etat} />)}</ul>
         </section>
       )}
 
-      {box.pilotable && (box.connectee || etat.barrage) && <Barrage etat={etat} agir={agir} />}
-
       {box.pilotable && <section className="reglage">
-        <h3>Accès à la box</h3>
+        <h2>Accès à la box</h2>
         {box.connectee ? (
           <>
             <p>Connectée. La box signale aussi les appareils en veille{box.genre !== "freebox" && ", et dit s'ils sont en Wi-Fi ou par câble"}.</p>
@@ -953,7 +1006,59 @@ function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
           </>
         )}
       </section>}
-    </Partie>
+    </>
+  );
+}
+
+/** Ce que Vigilune coupe, et ce qu'elle surveille. */
+function Protection({ etat, agir, aller }: { etat: Etat; agir: Agir; aller: (p: Page) => void }) {
+  const { box, distributeurs, listes, maintenant } = etat;
+  const appareils = etat.appareils.filter((a) => a.bloque);
+  const programmes = etat.bloques.map((c): [string, Porte | undefined] => [c, etat.portes.find((p) => p.chemin.toLowerCase() === c)]);
+  const intrusions = etat.evenements.filter((e) => e.categorie === "intrusion" && e.id > etat.intrusions_lues).length;
+  const examines = etat.appareils.filter((a) => a.examen).length;
+  const chezMoi = etat.reseau !== "", cherche = chezMoi && etat.dernier_scan > maintenant - EN_LIGNE;
+  const seule = distributeurs.liste.length === 1 && distributeurs.liste[0] === laBox(etat)?.ip;
+  const attend = chezMoi ? "Première recherche en cours." : "En attente : aucun réseau surveillé.";
+  // « bon » : la surveillance tourne. Ce qu'elle a trouvé se traite à l'accueil.
+  const veilles: [string, boolean, string][] = [
+    ["Programmes de ce PC", maintenant - etat.dernier_passage < 15, maintenant - etat.dernier_passage < 15 ? "Vérifiés toutes les 2 secondes." : "En attente d'une vérification."],
+    ["Nouveaux appareils", cherche, !cherche ? attend : etat.fin_apprentissage > maintenant ? `Première journée : ajoutés sans alerte jusqu'au ${quand(etat.fin_apprentissage, etat.fin_apprentissage + 9e4)}.` : `Recherchés chaque minute, la dernière fois ${quand(etat.dernier_scan, maintenant)}.`],
+    ["Fausse box", cherche, cherche ? "À chaque recherche, Vigilune vérifie que personne ne répond à la place de votre box." : attend],
+    ["Distributeurs d'adresses", distributeurs.quand > 0, !distributeurs.quand ? "Pas encore vérifiés." : seule ? "Seule votre box en distribue : c'est normal." : distributeurs.liste.length === 0 ? "Personne n'a répondu à la question « qui distribue les adresses ? ». Vigilune la repose toutes les cinq minutes." : `Adresses distribuées par ${distributeurs.liste.join(" et ")}.`],
+    ["Réseaux dangereux connus", listes.nombre > 0, listes.nombre > 0 ? `Les connexions de ce PC sont comparées à ${listes.nombre.toLocaleString("fr-FR")} réseaux. Liste téléchargée ${quand(listes.quand, maintenant)}.` : "Liste pas encore téléchargée."],
+    ["Examen des appareils", examines > 0, examines ? `Une fois par jour, ${etat.portes_testees} portes testées sur chacun. ${examines} ${examines > 1 ? "appareils examinés" : "appareil examiné"} sur ${etat.appareils.length}${etat.examen_en_cours ? ", un examen est en cours" : ""}.` : "Commence quand un appareil est en ligne."],
+    ["Portes ouvertes dans la box", box.lisible, box.lisible ? (box.complete ? "Toutes sont lues à chaque recherche." : "Seulement celles demandées par les appareils (UPnP).") : "La box ne les donne pas."],
+  ];
+  return (
+    <>
+      <Titre note="Ce que Vigilune coupe, et ce qu'elle surveille pour vous.">Protection</Titre>
+      {box.pilotable && (box.connectee || etat.barrage) ? <Barrage etat={etat} agir={agir} /> : (
+        <section className="reglage">
+          <h2>Bloquer les nouveaux appareils</h2>
+          <p>{box.pilotable ? <>Pour couper Internet à chaque nouvel arrivant, Vigilune doit être connectée à la box. <button className="lien" onClick={() => aller("box")}>La connecter</button></> : box.presente ? "Vigilune ne sait pas commander cette box : elle vous prévient de chaque nouvel arrivant, sans le couper." : "Disponible quand Vigilune aura trouvé votre box."}</p>
+        </section>
+      )}
+      <section>
+        <h2>Bloqués en ce moment <span className="nombre">{appareils.length + programmes.length}</span></h2>
+        {appareils.length + programmes.length === 0 ? <p className="encart">Rien n'est bloqué, ni appareil, ni programme.</p> : (
+          <ul className="liste">
+            {appareils.map((a) => <LigneAppareil key={a.mac} a={a} etat={etat} agir={agir} />)}
+            {programmes.map(([c, p]) => p ? <LignePorte key={c} g={[p]} etat={etat} agir={agir} />
+              : <li key={c}><div className="corps"><strong>{c.split("\\").pop()}</strong><p className="technique">{c}</p></div><div className="actions"><BoutonProgramme chemin={c} nom={c.split("\\").pop()!} bloque agir={agir} /></div></li>)}
+          </ul>
+        )}
+      </section>
+      <section>
+        <h2>Surveillances</h2>
+        {intrusions > 0 && <p className="probleme" role="alert">{intrusions > 1 ? `${intrusions} alertes réseau attendent` : "Une alerte réseau attend"} votre avis. <button className="lien" onClick={() => aller("accueil")}>Voir</button></p>}
+        <ul className="liste veilles">
+          {veilles.map(([nom, bon, texte]) => (
+            <li key={nom}><span className={`voyant ${bon ? "allume" : ""}`} title={bon ? "En marche" : "En attente"} /><div className="corps"><strong>{nom}</strong><p>{texte}</p></div></li>
+          ))}
+        </ul>
+      </section>
+    </>
   );
 }
 
@@ -1009,11 +1114,11 @@ function MesureWifi({ etat, agir }: { etat: Etat; agir: Agir }) {
   return (
     <section>
       <div className="rang">
-        <h3>Qualité du Wi-Fi <span className="nombre">{presents.length}</span></h3>
+        <h2>Qualité du Wi-Fi <span className="nombre">{presents.length}</span></h2>
         <BoutonScan etat={etat} agir={agir} texte="Mesurer maintenant" />
       </div>
       <p className="encart">{bilan} La mesure se refait chaque minute : déplacez la box ou un appareil, puis regardez si le signal monte.</p>
-      {liste.length > 0 && <Lignes de={[...presents, ...absents]} ligne={(a) => <LigneWifi key={a.mac} a={a} etat={etat} present={presents.includes(a)} />} />}
+      {liste.length > 0 && <ul className="liste">{[...presents, ...absents].map((a) => <LigneWifi key={a.mac} a={a} etat={etat} present={presents.includes(a)} />)}</ul>}
     </section>
   );
 }
@@ -1108,7 +1213,7 @@ function Parametres({ etat, setErreur }: { etat: Etat; setErreur: (e: string) =>
         <h2>Ce que Vigilune voit</h2>
         <p>Tous les programmes de ce PC, et la présence de chaque appareil branché à la maison. Elle ne voit pas ce que votre TV ou vos téléphones échangent avec Internet.</p>
         <p>Une fois par jour, elle frappe à {etat.portes_testees} portes de chaque appareil pour voir lesquelles s'ouvrent. Elle n'entre pas, n'essaie aucun mot de passe et ne change rien.</p>
-        <p>{etat.barrage ? "À votre demande, elle bloque d'office les nouveaux appareils de la maison. Tout le reste attend votre confirmation." : "Elle ne bloque rien sans votre confirmation, sauf si vous lui demandez de bloquer d'office les nouveaux appareils, dans « Ma box »."} Un appareil est coupé par la box (Bbox, Freebox ou Livebox), un programme par le pare-feu de Windows.</p>
+        <p>{etat.barrage ? "À votre demande, elle bloque d'office les nouveaux appareils de la maison. Tout le reste attend votre confirmation." : "Elle ne bloque rien sans votre confirmation, sauf si vous lui demandez de bloquer d'office les nouveaux appareils, dans « Protection »."} Un appareil est coupé par la box (Bbox, Freebox ou Livebox), un programme par le pare-feu de Windows.</p>
         <p>{etat.listes.nombre > 0 ? `Elle compare les connexions de ce PC à ${etat.listes.nombre.toLocaleString("fr-FR")} réseaux dangereux connus.` : "La liste des réseaux dangereux n'est pas encore téléchargée."} Cette liste vient de <b>Spamhaus DROP</b> et d'<b>abuse.ch</b> ; elle est téléchargée une fois par jour{etat.listes.quand > 0 && `, la dernière ${quand(etat.listes.quand, etat.maintenant)}`}. La comparaison se fait sur ce PC.</p>
         <p>Une connexion de moins de 2 secondes peut lui échapper.</p>
       </section>
