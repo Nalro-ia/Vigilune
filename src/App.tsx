@@ -361,6 +361,9 @@ function Accueil({ etat, traiter, agir, aller, programmes }: { etat: Etat; trait
   const apprend = etat.fin_apprentissage > etat.maintenant;
   const [choisi, setChoisi] = useState("");
   // Un bouton plutôt que le réglage de Windows : celui-ci est souvent coupé pour alléger le PC, et figerait la carte.
+  const [masquees, setMasquees] = useState<string[] | null>(() => {
+    try { return JSON.parse(localStorage.getItem("alertes-masquees") ?? "null"); } catch { return null; }
+  });
   const [anime, setAnime] = useState(() => localStorage.getItem("anime") !== "non");
   const appareil = etat.appareils.find((a) => a.mac === choisi);
   // Un clic sur un chiffre fait briller ces appareils-là quelques secondes.
@@ -387,6 +390,17 @@ function Accueil({ etat, traiter, agir, aller, programmes }: { etat: Etat; trait
     ...nouveaux.map((a): [number, string, ReactNode] => [1, a.mac, <LigneAppareil key={a.mac} a={a} etat={etat} agir={agir} entier />]),
   ];
   alertes.sort((a, b) => a[0] - b[0]);
+  // Replié, « À traiter » retient les alertes déjà vues : une nouvelle, ou une qui revient ou s'aggrave, le rouvre.
+  const accesVus = services.map((s) => `acces ${s.mac} ${s.port} ${s.niveau}`);
+  const vues = [...accesVus, ...intrusions.map((e) => `reseau ${e.id}`), ...graves.map((g) => `programme ${g[0].cle}`), ...nouveaux.map((a) => `appareil ${a.mac}`), ...etat.ouvertures.filter((o) => o.nouveau).map((o) => `box ${o.cle}`)];
+  const replie = masquees !== null && vues.every((v) => masquees.includes(v));
+  const lue = etat.reseau !== "" && etat.appareils.length > 0;
+  useEffect(() => {
+    if (masquees === null) return localStorage.removeItem("alertes-masquees");
+    const gardees = replie ? masquees.filter((v) => !lue || !v.startsWith("acces ") || accesVus.includes(v)) : null;
+    if (gardees?.length !== masquees.length) setMasquees(gardees);
+    else localStorage.setItem("alertes-masquees", JSON.stringify(masquees));
+  }, [masquees, replie, lue, accesVus.join()]);
   return (
     <>
       <header className={`bilan ${premiere ? "" : etat.niveau}`} id="haut">
@@ -400,12 +414,18 @@ function Accueil({ etat, traiter, agir, aller, programmes }: { etat: Etat; trait
       {(alertes.length > 0 || autres > 0 || portesBox > 0) && (
         <section className="a-traiter">
           <div className="rang">
-            <h2>À traiter <span className="nombre">{traiter.nombre}</span></h2>
-            {intrusions.length > 0 && <button onClick={() => agir(intrusionsLues())}>J'ai vérifié {intrusions.length > 1 ? `les ${intrusions.length} alertes réseau` : "l'alerte réseau"}</button>}
+            <h2>
+              <button className="deplier" aria-expanded={!replie} title={replie ? "Montrer les alertes" : "Masquer les alertes"} onClick={() => setMasquees(replie ? null : vues)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                <strong>À traiter</strong> <span className="nombre">{traiter.nombre}</span>
+              </button>
+              {replie && <small>Masqué. Une nouvelle alerte le rouvrira.</small>}
+            </h2>
+            {!replie && intrusions.length > 0 && <button onClick={() => agir(intrusionsLues())}>J'ai vérifié {intrusions.length > 1 ? `les ${intrusions.length} alertes réseau` : "l'alerte réseau"}</button>}
           </div>
-          {alertes.length > 0 && <Lignes de={alertes} max={3} ligne={([, , ligne]) => ligne} />}
-          {autres > 0 && <p className="renvoi">{autres} {autres > 1 ? "programmes" : "programme"} de ce PC à vérifier, sans urgence. <button className="lien" onClick={() => programmes("voir")}>Les voir</button></p>}
-          {portesBox > 0 && <p className="renvoi">{portesBox} {portesBox > 1 ? "nouvelles portes ouvertes" : "nouvelle porte ouverte"} à Internet dans la box. <button className="lien" onClick={() => aller("box")}>Voir</button></p>}
+          {!replie && alertes.length > 0 && <Lignes de={alertes} max={3} ligne={([, , ligne]) => ligne} />}
+          {!replie && autres > 0 && <p className="renvoi">{autres} {autres > 1 ? "programmes" : "programme"} de ce PC à vérifier, sans urgence. <button className="lien" onClick={() => programmes("voir")}>Les voir</button></p>}
+          {!replie && portesBox > 0 && <p className="renvoi">{portesBox} {portesBox > 1 ? "nouvelles portes ouvertes" : "nouvelle porte ouverte"} à Internet dans la box. <button className="lien" onClick={() => aller("box")}>Voir</button></p>}
         </section>
       )}
       <div className="filtres barre">
