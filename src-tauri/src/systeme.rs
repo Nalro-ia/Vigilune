@@ -390,6 +390,8 @@ pub struct Signature {
     pub editeur: String,
     /// Ce que le fichier dit de lui-même.
     pub description: String,
+    /// Le programme n'est pas signé lui-même : c'est son paquet d'installation qui le garantit.
+    pub paquet: bool,
 }
 
 #[derive(Default)]
@@ -438,7 +440,13 @@ impl Signatures {
                 return s.clone();
             }
         }
-        let s = Signature { description: description(chemin), ..verifier(chemin) };
+        let mut s = Signature { description: description(chemin), ..verifier(chemin) };
+        if s.etat == "absente" || s.etat == "non_reconnue" {
+            let signataire = |f: &str| Some(verifier(f)).filter(|v| v.etat == "valide").map(|v| v.editeur);
+            if let Some(editeur) = crate::paquet::garant(chemin, signataire) {
+                (s.etat, s.editeur, s.paquet) = ("valide".into(), editeur, true);
+            }
+        }
         self.connues.insert(chemin.into(), (date, taille, s.clone()));
         s
     }
@@ -563,5 +571,56 @@ mod tests {
             println!("{site} : {} puis {} en mémoire ; existe {existe} ; après une vraie demande {}", avant.len(), apres.len(), lire().len());
             assert!(avant.is_empty() && apres.is_empty() && existe && !lire().is_empty());
         }
+    }
+
+    /// Sur ce PC : tous les programmes de Windows et du Store, avec et sans la vérification du paquet.
+    #[test]
+    #[ignore]
+    fn programmes_du_store() {
+        let mut chemins = Vec::new();
+        let ps = std::process::Command::new("powershell").args(["-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-AppxPackage | ? InstallLocation | % { Get-ChildItem $_.InstallLocation -Recurse -Depth 3 -Filter *.exe -ErrorAction SilentlyContinue } | % FullName; Get-ChildItem C:\\Windows\\System32\\*.exe | % FullName"]).output().unwrap();
+        chemins.extend(String::from_utf8_lossy(&ps.stdout).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()));
+        let (mut paquets, mut restent) = (0, Vec::new());
+        let debut = std::time::Instant::now();
+        let mut s = Signatures::default();
+        s.preparer(chemins.iter());
+        for c in &chemins {
+            let r = s.lire(c);
+            if r.paquet {
+                paquets += 1;
+                println!("PAQUET {} | {}", r.editeur, c.rsplit('\\').next().unwrap());
+            } else if r.etat != "valide" {
+                restent.push(format!("{} | {c}", r.etat));
+            }
+        }
+        println!("{} programmes en {:?}, {paquets} garantis par leur paquet, {} restent :", chemins.len(), debut.elapsed(), restent.len());
+        restent.iter().for_each(|r| println!("  {r}"));
+        assert!(paquets > 0);
+        // Un vrai paquet dont on change un seul octet du programme.
+        let vrai = chemins.iter().find(|c| s.connues.get(*c).is_some_and(|x| x.2.paquet) && std::path::Path::new(c).parent().unwrap().join("AppxBlockMap.xml").is_file()).unwrap();
+        let (de, vers) = (std::path::Path::new(vrai).parent().unwrap(), std::env::temp_dir().join(format!("vigilune-store-{}", std::process::id())));
+        std::fs::create_dir_all(&vers).unwrap();
+        for f in ["AppxSignature.p7x", "AppxBlockMap.xml", "AppxManifest.xml"] {
+            std::fs::write(vers.join(f), std::fs::read(de.join(f)).unwrap()).unwrap();
+        }
+        let copie = vers.join(std::path::Path::new(vrai).file_name().unwrap());
+        let mut octets = std::fs::read(vrai).unwrap();
+        std::fs::write(&copie, &octets).unwrap();
+        let etat = || Signatures::default().lire(copie.to_str().unwrap()).paquet;
+        let intact = etat();
+        let n = octets.len() / 2;
+        octets[n] ^= 1;
+        std::fs::write(&copie, &octets).unwrap();
+        let modifie = etat();
+        octets[n] ^= 1;
+        std::fs::write(&copie, &octets).unwrap();
+        // Une liste refaite par un pirate ne correspond plus à la signature.
+        let mut liste = std::fs::read(vers.join("AppxBlockMap.xml")).unwrap();
+        liste.push(b' ');
+        std::fs::write(vers.join("AppxBlockMap.xml"), liste).unwrap();
+        let liste_refaite = etat();
+        std::fs::remove_dir_all(&vers).unwrap();
+        println!("intact {intact}, modifié {modifie}, liste refaite {liste_refaite}");
+        assert_eq!((intact, modifie, liste_refaite), (true, false, false));
     }
 }

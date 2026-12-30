@@ -2,7 +2,7 @@
   "name": "vigilune",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
-  "version": "2.5.1",
+  "version": "2.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,6 +10,7 @@
     "tauri": "tauri",
     "app": "tauri dev",
     "installeur": "node outils/construire.mjs",
+    "publication": "node outils/publier.mjs",
     "livrer": "node outils/construire.mjs --no-bundle && node outils/livrer.mjs"
   },
   "dependencies": {

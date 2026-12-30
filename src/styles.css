@@ -214,3 +214,6 @@ main .fiche section { display: grid; gap: 4px; margin: 0; padding: 10px 12px; bo
 .foyer > div:first-child { flex: 1 1 320px; }
 .foyer h2, .foyer p { margin: 0; }
 .foyer p { margin-top: 4px; }
+.nouvelle { border-color: #35d48a; }
+.nouvelle .notes { white-space: pre-line; color: var(--texte); }
+.empreinte code { overflow-wrap: anywhere; user-select: text; }

@@ -7,6 +7,8 @@ export interface Appareil {
   statut: "connu" | "a_identifier" | "surveille"; nouveau: boolean;
   premiere_vue: number; derniere_vue: number; mac_aleatoire: boolean;
   presente: string; modele: string; lien: string;
+  /** Un nom compréhensible quand le sien est technique, sinon vide. */
+  nom_clair: string;
   bande: string; signal: number; debit: number; mesure: number; examen: number;
   /** Depuis quand la box lui coupe Internet (0 : non). */
   bloque: number;
@@ -25,7 +27,9 @@ export interface Ouverture {
   cle: string; source: "regle" | "upnp" | "dmz"; nom: string; port: string; ip: string; proto: string; active: boolean; nouveau: boolean;
 }
 export interface Etat {
-  demo: boolean; passerelle: string;
+  demo: boolean; passerelle: string; version: string;
+  /** Une version plus récente est publiée. */
+  nouvelle: { version: string; notes: string; installee: boolean } | null;
   /** Un réseau pas (encore) surveillé : l'utilisateur doit dire s'il est chez lui. */
   ailleurs: { nom: string; refuse: boolean } | null;
   box: { presente: boolean; genre: "" | "bbox" | "freebox" | "livebox" | "demo"; pilotable: boolean; complete: boolean; lisible: boolean; modele: string; version: string; connectee: boolean; message: string }; ouvertures: Ouverture[];
@@ -40,6 +44,9 @@ export interface Etat {
 /** En bits par seconde : reçu, envoyé. */
 export interface Debit { maintenant: number; pc: [number, number][]; maison: { quand: number; recu: number; envoye: number }[]; ligne: number; suivie: boolean | null; par_minute: boolean }
 export const lireDebit = () => invoke<Debit>("debit");
+export const chercherMaj = () => invoke<boolean>("chercher_maj");
+export const installerMaj = () => invoke("installer_maj");
+export const pageMaj = () => invoke("page_maj");
 export const lireEtat = () => invoke<Etat>("etat");
 export const sonder = (mac: string) => invoke<boolean>("sonder", { mac });
 export const ouvrirPage = () => invoke<{ adresse: string; largeur: number; points: boolean[] }>("ouvrir_page");
@@ -60,13 +67,22 @@ export const prevoirBlocage = (mac: string) => invoke<number>("prevoir_blocage",
 export const bloquerAppareil = (mac: string, oui: boolean) => invoke(oui ? "bloquer_appareil" : "debloquer_appareil", { mac });
 export const bloquerProgramme = (chemin: string, bloquer: boolean) => invoke("bloquer_programme", { chemin, bloquer });
 
+/** L'empreinte SHA-256 d'un programme. Rien n'est envoyé. */
+export const empreinte = (chemin: string) => invoke<string>("empreinte", { chemin });
+
 export const TYPES: Record<string, string> = {
   telephone: "Téléphone", tablette: "Tablette", ordinateur: "Ordinateur", tv: "TV", console: "Console",
   montre: "Montre", imprimante: "Imprimante", objet: "Objet connecté", box: "Box", autre: "Autre",
 };
 
 export const nomAppareil = (a: Appareil) =>
-  a.nom || a.presente || a.nom_reseau || (a.type === "box" ? "Box Internet" : a.marque ? `Appareil ${a.marque.split(/[ ,]/)[0]}` : "Appareil sans nom");
+  a.nom || a.nom_clair || a.presente || a.nom_reseau || (a.type === "box" ? "Box Internet" : a.marque ? `Appareil ${a.marque.split(/[ ,]/)[0]}` : "Appareil sans nom");
+
+/** La box de la maison : celle qui mène à Internet, même si un autre appareil se dit « box ». */
+export const laBox = (etat: Etat) => {
+  const box = etat.appareils.filter((a) => a.type === "box" || a.ip === etat.passerelle).sort((a, b) => b.derniere_vue - a.derniere_vue);
+  return box.find((a) => a.ip === etat.passerelle) ?? box[0];
+};
 
 /** Une piste en clair quand l'appareil ne dit pas lui-même ce qu'il est. */
 export function piste(a: Appareil): string {
@@ -83,7 +99,7 @@ export function piste(a: Appareil): string {
     const genre = { telephone: "un téléphone", tablette: "une tablette", montre: "une montre" }[a.type];
     return `Votre box le connaît sous le nom « ${a.nom_reseau} »${genre ? ` : sans doute ${genre}${marque ? ` ${marque}` : ""}` : ""}.`;
   }
-  if (a.type === "box") return "C'est votre box Internet.";
+  if (a.type === "box") return a.nom_reseau ? `C'est votre box Internet. Son nom technique est « ${a.nom_reseau} ».` : "C'est votre box Internet.";
   if (m.includes("nintendo")) return "C'est une console Nintendo, sans doute une Switch.";
   if (m.includes("sony interactive")) return "C'est une PlayStation.";
   if (m.includes("amazon")) return "C'est un appareil Amazon : enceinte Echo (Alexa), clé Fire TV, liseuse Kindle ou sonnette Ring.";

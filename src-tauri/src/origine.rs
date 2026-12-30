@@ -44,15 +44,16 @@ fn logiciel_hote(chemin: &str, existe: impl Fn(&str) -> bool) -> Option<String> 
 }
 
 /// La phrase à afficher, ou rien si l'origine n'est pas sûre.
-fn lancement(programme: &str, parents: &[String], existe: impl Fn(&str) -> bool, mut signature: impl FnMut(&str) -> Signature) -> String {
+fn lancement(programme: &str, parents: &[String], preciser: bool, existe: impl Fn(&str) -> bool, mut signature: impl FnMut(&str) -> Signature) -> String {
     let mut nommer = |chemin: &str| {
         let s = signature(chemin);
         let nom = fichier(chemin);
         let nom = nom.strip_suffix(".exe").or(nom.strip_suffix(".EXE")).unwrap_or(nom);
+        let garantie = if preciser && s.etat == "valide" && !s.editeur.is_empty() { format!(" (signé par {})", s.editeur) } else { String::new() };
         match s.etat.as_str() {
             // Ce qu'un fichier dit de lui-même ne vaut que s'il est signé.
-            "valide" if !s.description.is_empty() => s.description.chars().take(60).collect(),
-            "valide" | "illisible" => nom.to_string(),
+            "valide" if !s.description.is_empty() => s.description.chars().take(60).collect::<String>() + &garantie,
+            "valide" | "illisible" => format!("{nom}{garantie}"),
             _ => format!("{nom}, un programme sans signature reconnue"),
         }
     };
@@ -112,7 +113,9 @@ impl Origines {
             for p in programmes {
                 if !self.lanceurs.contains_key(&p) {
                     let parents: Vec<String> = ancetres(p.0, &tous).into_iter().map(|n| systeme::chemin_programme(n, lecteurs)).collect();
-                    let phrase = lancement(&p.1, &parents, |c| Path::new(c).is_file(), |c| signatures.lire(c));
+                    // Pour un outil de commande, la phrase sert aussi de clé à ce qui a été accepté : elle ne change pas.
+                    let preciser = !veille::est_outil(&p.1);
+                    let phrase = lancement(&p.1, &parents, preciser, |c| Path::new(c).is_file(), |c| signatures.lire(c));
                     self.lanceurs.insert(p, phrase);
                 }
             }
@@ -167,7 +170,7 @@ mod tests {
 
     fn phrase(parents: &[&str]) -> String {
         let parents: Vec<String> = parents.iter().map(|p| p.to_string()).collect();
-        lancement(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", &parents, |c| c == r"C:\P\cursor\cursor.exe", |c| {
+        lancement(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", &parents, false, |c| c == r"C:\P\cursor\cursor.exe", |c| {
             let (etat, description) = if c.contains("faux") { ("absente", "Microsoft Word") } else if c.contains("cursor") { ("valide", "Cursor") } else { ("valide", "") };
             Signature { etat: etat.into(), description: description.into(), ..Default::default() }
         })
@@ -186,6 +189,16 @@ mod tests {
         assert_eq!(phrase(&[r"C:\Users\a\Downloads\faux.exe"]), "Lancé par faux, un programme sans signature reconnue.");
         assert_eq!(phrase(&[r"C:\Users\a\explorer.exe"]), "Lancé par explorer.");
         assert_eq!(phrase(&[r"C:\Autre\resources\node.exe"]), "Lancé par node.");
+    }
+
+    #[test]
+    fn la_signature_de_qui_a_lance() {
+        let dire = |etat: &str| {
+            let s = Signature { etat: etat.into(), editeur: "Valve Corp.".into(), description: "Steam".into(), ..Default::default() };
+            lancement(r"C:\Jeux\jeu.exe", &[r"C:\P\steam.exe".into()], true, |_| false, |_| s.clone())
+        };
+        assert_eq!(dire("valide"), "Lancé par Steam (signé par Valve Corp.).");
+        assert_eq!(dire("absente"), "Lancé par steam, un programme sans signature reconnue.");
     }
 
     #[test]

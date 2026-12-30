@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  accepterService, bloquerAppareil, bloquerProgramme, connecterBox, definirAppareil, definirFoyer, definirPorte, examiner, fermerPage, intrusionsLues, ip, lireEtat, nomAppareil, oublierBox, ouverturesLues, ouvrirPage, piste, prevoirBlocage, quand, scanner, sonder, TYPES, wifi,
+  accepterService, bloquerAppareil, bloquerProgramme, chercherMaj, connecterBox, definirAppareil, definirFoyer, definirPorte, empreinte, examiner, fermerPage, installerMaj, intrusionsLues, ip, laBox, lireEtat, nomAppareil, oublierBox, pageMaj, ouverturesLues, ouvrirPage, piste, prevoirBlocage, quand, scanner, sonder, TYPES, wifi,
   type Appareil, type Etat, type Evenement, type Ouverture, type Porte, type Service,
 } from "./coeur";
 import { allure, Carte, ICONES } from "./Carte";
@@ -19,6 +19,7 @@ export default function App() {
   const [page, setPage] = useState<Page>("reseau");
   const [erreur, setErreur] = useState("");
   const [onglet, setOnglet] = useState<Onglet | null>(null);
+  const [plusTard, setPlusTard] = useState("");
 
   const charger = useCallback(() => {
     lireEtat().then(setEtat, (e) => setErreur(String(e)));
@@ -73,6 +74,7 @@ export default function App() {
       </nav>
       <main>
         {probleme && <p className="probleme" role="alert">{probleme}</p>}
+        {etat.nouvelle && etat.nouvelle.version !== plusTard && <MiseAJour {...etat.nouvelle} plusTard={() => setPlusTard(etat.nouvelle!.version)} />}
         {page === "reseau" && (
           <>
             {etat.ailleurs && <Foyer {...etat.ailleurs} agir={agir} />}
@@ -85,6 +87,58 @@ export default function App() {
         {page === "parametres" && <Parametres etat={etat} setErreur={setErreur} />}
       </main>
     </div>
+  );
+}
+
+/** Une nouvelle version est publiée. « Plus tard » la cache jusqu'au prochain démarrage. */
+function MiseAJour({ version, notes, installee, plusTard }: { version: string; notes: string; installee: boolean; plusTard: () => void }) {
+  const [avancee, setAvancee] = useState<number | null>(null);
+  const [refus, setRefus] = useState("");
+  useEffect(() => {
+    const ecoute = listen<number>("maj-avancee", (e) => setAvancee(e.payload));
+    return () => void ecoute.then((f) => f());
+  }, []);
+  const installer = () => {
+    setRefus("");
+    setAvancee(0);
+    installerMaj().catch((e) => { setRefus(String(e)); setAvancee(null); });
+  };
+  return (
+    <section className="foyer nouvelle" aria-label="Mise à jour">
+      <div>
+        <h2>Vigilune {version} est disponible</h2>
+        {notes && <p className="notes">{notes}</p>}
+        <p role="status">{avancee !== null ? (avancee < 100 ? `Téléchargement… ${avancee} %` : "Installation… Vigilune va se fermer, puis revenir toute seule.")
+          : installee ? "Vigilune se ferme quelques secondes, puis revient. Votre historique et vos réglages sont gardés."
+          : "Cette copie n'a pas été installée avec l'installeur : elle ne peut pas se remplacer seule. Téléchargez la nouvelle version sur GitHub."}</p>
+        {refus && <p className="probleme" role="alert">{refus}</p>}
+      </div>
+      {avancee === null && (
+        <div className="actions">
+          <button onClick={plusTard}>Plus tard</button>
+          {installee ? <button className="principal" onClick={installer}>Mettre à jour</button> : <button className="principal" onClick={() => pageMaj()}>Ouvrir la page</button>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Dans les Paramètres : la version en place, et de quoi chercher tout de suite. */
+function Version({ etat }: { etat: Etat }) {
+  const [reponse, setReponse] = useState("");
+  const [attente, setAttente] = useState(false);
+  const chercher = () => {
+    setAttente(true);
+    setReponse("");
+    chercherMaj().then((oui) => setReponse(oui ? "Une nouvelle version est disponible : elle est proposée en haut de la page." : "Vous avez la dernière version."), (e) => setReponse(String(e))).finally(() => setAttente(false));
+  };
+  return (
+    <section className="reglage">
+      <h2>Mises à jour</h2>
+      <p>Vigilune {etat.version}. Au démarrage, puis une fois par jour, elle regarde sur GitHub si une nouvelle version existe. Elle n'envoie rien sur vous, et n'installe rien sans votre clic.</p>
+      <button disabled={attente || etat.demo} onClick={chercher}>{attente ? "Recherche…" : "Chercher maintenant"}</button>
+      {reponse && <p role="status">{reponse}</p>}
+    </section>
   );
 }
 
@@ -200,7 +254,7 @@ function Reseau({ etat, aVoir, agir, programmes }: { etat: Etat; aVoir: Porte[][
   const services = servicesAVoir(etat);
   const examines = etat.appareils.filter((a) => a.examen).length;
   const { distributeurs } = etat;
-  const box = etat.appareils.find((a) => a.type === "box");
+  const box = laBox(etat);
   const seule = distributeurs.liste.length === 1 && distributeurs.liste[0] === box?.ip;
   const premiere = (!etat.dernier_passage || (etat.reseau !== "" && !etat.dernier_scan)) && etat.niveau === "calme";
   const compter = (n: number, un: string, plusieurs: string) => (n ? [`${n} ${n > 1 ? plusieurs : un}`] : []);
@@ -364,7 +418,7 @@ function Examen({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir }) {
 
 /** Les réglages d'un appareil : son nom et son type. */
 function Edition({ a, agir, fermer }: { a: Appareil; agir: Agir; fermer: () => void }) {
-  const [nom, setNom] = useState(a.nom || a.presente || a.nom_reseau);
+  const [nom, setNom] = useState(a.nom || a.nom_clair || a.presente || a.nom_reseau);
   const [genre, setGenre] = useState(a.type);
   return (
     <form className="edition" onSubmit={(e) => { e.preventDefault(); agir(definirAppareil(a, { nom, type: genre, statut: "connu" })); fermer(); }}>
@@ -478,7 +532,7 @@ function Fiche({ a, etat, agir, fermer }: { a: Appareil; etat: Etat; agir: Agir;
   const cadre = useRef<HTMLElement>(null);
   useEffect(() => cadre.current?.focus({ preventScroll: true }), []);
   const enLigne = direct ?? a.derniere_vue > etat.maintenant - EN_LIGNE;
-  const moi = etat.ce_pc === a.mac, box = a.type === "box";
+  const moi = etat.ce_pc === a.mac, box = a.mac === laBox(etat)?.mac;
   const signal = a.lien !== "câble" && a.mesure > 0 ? wifi(a) : null;
   const inconnu = <Inconnu a={a} etat={etat} agir={agir} direct={direct} setDirect={setDirect} aMoi={() => { setAide(false); setEdition(true); }} bloquer={() => setBlocage(true)} fermer={() => setAide(false)} />;
   return (
@@ -507,14 +561,14 @@ function Fiche({ a, etat, agir, fermer }: { a: Appareil; etat: Etat; agir: Agir;
               <h4>Sécurité</h4>
               {moi ? <p>Surveillé de l'intérieur, programme par programme, plus bas dans la page.</p> : <Examen a={a} etat={etat} agir={agir} />}
             </section>
-            <p className="technique">{a.modele && `${a.modele} · `}{a.marque || "marque masquée"} · {a.mac}</p>
+            <p className="technique">{a.modele && `${a.modele} · `}{(a.marque || !box) && `${a.marque || "marque masquée"} · `}{a.mac}</p>
           </>
         )}
       </div>
       {blocage && <BlocageAppareil a={a} etat={etat} agir={agir} fermer={() => { setBlocage(false); setAide(false); }} />}
       {!edition && !aide && (
         <footer>
-          <button className={a.statut === "connu" ? "" : "principal"} onClick={() => setEdition(true)}>{a.statut === "connu" ? "Modifier" : "C'est à moi"}</button>
+          {!box && <button className={a.statut === "connu" ? "" : "principal"} onClick={() => setEdition(true)}>{a.statut === "connu" ? "Modifier" : "C'est à moi"}</button>}
           {!moi && enLigne && <button disabled={examine(etat, a)} onClick={() => agir(examiner(a.mac))}>Examiner</button>}
           {a.statut !== "connu" && !a.bloque && !box && <button onClick={() => setAide(true)}>{PLUS}</button>}
           {!moi && !box && (a.bloque > 0 || a.statut !== "a_identifier") && <button className={a.bloque ? "" : "danger"} onClick={() => setBlocage(true)}>{a.bloque ? "Débloquer" : "Bloquer"}</button>}
@@ -532,7 +586,7 @@ function LigneAppareil({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir 
   const [direct, setDirect] = useState<boolean | null>(null);
   const enLigne = direct ?? a.derniere_vue > etat.maintenant - EN_LIGNE;
   // Ce PC est déjà surveillé de l'intérieur, programme par programme.
-  const moi = etat.ce_pc === a.mac, box = a.type === "box";
+  const moi = etat.ce_pc === a.mac, box = a.mac === laBox(etat)?.mac;
 
   if (edition) {
     return (
@@ -552,13 +606,13 @@ function LigneAppareil({ a, etat, agir }: { a: Appareil; etat: Etat; agir: Agir 
           {a.nom ? a.modele || a.marque || "Marque masquée" : piste(a)}
           {" · "}{enLigne ? `en ligne${a.lien ? (a.lien === "câble" ? " par câble" : " en Wi-Fi") : ""}` : `vu ${quand(a.derniere_vue, etat.maintenant)}`}
         </p>
-        <p className="technique">{a.ip} · {a.mac} · {a.marque || "marque masquée"} · découvert {quand(a.premiere_vue, etat.maintenant)}</p>
+        <p className="technique">{a.ip} · {a.mac}{(a.marque || !box) && ` · ${a.marque || "marque masquée"}`} · découvert {quand(a.premiere_vue, etat.maintenant)}</p>
         {!moi && <Examen a={a} etat={etat} agir={agir} />}
         {aide && <Inconnu a={a} etat={etat} agir={agir} direct={direct} setDirect={setDirect} aMoi={() => { setAide(false); setEdition(true); }} bloquer={() => setBlocage(true)} fermer={() => setAide(false)} />}
         {blocage && <BlocageAppareil a={a} etat={etat} agir={agir} fermer={() => { setBlocage(false); setAide(false); }} />}
       </div>
       <div className="actions">
-        <button className={a.statut === "connu" ? "" : "principal"} onClick={() => setEdition(true)}>{a.statut === "connu" ? "Modifier" : "C'est à moi"}</button>
+        {!box && <button className={a.statut === "connu" ? "" : "principal"} onClick={() => setEdition(true)}>{a.statut === "connu" ? "Modifier" : "C'est à moi"}</button>}
         {!moi && enLigne && <button disabled={examine(etat, a)} onClick={() => agir(examiner(a.mac))}>Examiner</button>}
         {a.statut !== "connu" && !a.bloque && !box && <button aria-expanded={aide} onClick={() => setAide(!aide)}>{PLUS}</button>}
         {!moi && !box && (a.bloque > 0 || a.statut !== "a_identifier") && <button className={a.bloque ? "" : "danger"} onClick={() => setBlocage(true)}>{a.bloque ? "Débloquer" : "Bloquer"}</button>}
@@ -708,6 +762,20 @@ function BoutonProgramme({ chemin, nom, bloque, agir }: { chemin: string; nom: s
   );
 }
 
+/** Pour un programme que personne ne garantit : de quoi demander l'avis des antivirus, si l'utilisateur le veut. */
+function Empreinte({ chemin }: { chemin: string }) {
+  const [valeur, setValeur] = useState("");
+  const [erreur, setErreur] = useState("");
+  const [copie, setCopie] = useState(false);
+  if (!valeur) return <>{erreur ? <p className="probleme" role="alert">{erreur}</p> : <button className="lien" onClick={() => empreinte(chemin).then(setValeur, (e) => setErreur(String(e)))}>Voir son empreinte</button>}</>;
+  return (
+    <div className="empreinte">
+      <p><code>{valeur}</code> <button onClick={() => navigator.clipboard.writeText(valeur).then(() => setCopie(true), () => setErreur("Copie impossible"))}>{copie ? "Copiée" : "Copier"}</button></p>
+      <p>Collez-la dans la recherche de <code>virustotal.com</code> : vous verrez ce qu'en disent des dizaines d'antivirus. « Aucun résultat » veut dire inconnu, pas dangereux. Vigilune n'envoie rien.</p>
+    </div>
+  );
+}
+
 /** Un programme, avec une ou plusieurs de ses portes. */
 function LignePorte({ g, etat, agir }: { g: Porte[]; etat: Etat; agir: Agir }) {
   const [p] = g;
@@ -727,6 +795,7 @@ function LignePorte({ g, etat, agir }: { g: Porte[]; etat: Etat; agir: Agir }) {
         {risque && [...new Set(g.map((x) => x.lanceur))].filter(Boolean).map((l) => <p key={l}><b>{l}</b></p>)}
         {risque && !accepte && !calme && <p><b>Que faire ?</b> {p.conseil}</p>}
         <p className="technique">{g.map((x) => <span className="ligne" key={x.cle}>{lieu(x)} · {x.ouverte ? "actif" : `vu ${quand(x.derniere_vue, etat.maintenant)}`}</span>)}{p.chemin}</p>
+        {risque && p.signature !== "valide" && /^[a-z]:\\/i.test(p.chemin) && <Empreinte chemin={p.chemin} />}
       </div>
       <div className="actions">
         {risque && p.statut === "a_verifier" && arrete && <button className="principal" title="Enlève cette ligne. Nouvelle alerte si le programme revient." onClick={() => decider("regle")}>C'est réglé</button>}
@@ -759,6 +828,7 @@ function nomBox({ genre, modele }: Etat["box"]) {
 
 function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
   const { box, ouvertures } = etat;
+  const boitier = laBox(etat);
   const [secret, setSecret] = useState("");
   const [attente, setAttente] = useState(false);
   const [refus, setRefus] = useState("");
@@ -782,7 +852,7 @@ function MaBox({ etat, agir }: { etat: Etat; agir: Agir }) {
   const actives = ouvertures.filter((o) => o.active);
   const eteintes = ouvertures.filter((o) => !o.active);
   return (
-    <Partie id="box" titre="Ma box" note={box.pilotable ? `${nomBox(box)}${box.version ? `, version ${box.version}` : ""}. Vigilune la lit, et n'y change rien sauf quand vous bloquez un appareil.` : `${box.modele || "Box Internet"}. Vigilune la lit sans rien y changer.`}>
+    <Partie id="box" titre="Ma box" note={box.pilotable ? `${nomBox(box)}${box.version ? `, version ${box.version}` : ""}. Vigilune la lit, et n'y change rien sauf quand vous bloquez un appareil.` : `${box.modele || (boitier ? nomAppareil(boitier) : "Box Internet")}. Vigilune la lit sans rien y changer.`}>
       {box.connectee && <MesureWifi etat={etat} agir={agir} />}
       <section>
         <div className="rang">
@@ -927,6 +997,7 @@ function Parametres({ etat, setErreur }: { etat: Etat; setErreur: (e: string) =>
           <span><strong>Démarrer avec Windows</strong><small>La veille se lance sans ouvrir de fenêtre.</small></span>
         </label>
       </section>
+      <Version etat={etat} />
       <section className="reglage">
         <h2>Ce que Vigilune voit</h2>
         <p>Tous les programmes de ce PC, et la présence de chaque appareil branché à la maison. Elle ne voit pas ce que votre TV ou vos téléphones échangent avec Internet.</p>

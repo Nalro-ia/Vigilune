@@ -17,9 +17,10 @@
 - **Légère** : la carte s'affiche en une à deux secondes. Fenêtre fermée, la veille prend moins de 1 % d'un cœur du processeur (mesuré sur un PC de bureau).
 - **« C'est quoi, cet appareil ? »** : marque, nom, indices, et un pas à pas pour le reconnaître.
 - **Examen quotidien** : 40 portes risquées testées sur chaque appareil. Elle frappe, elle n'entre pas, et n'essaie aucun mot de passe.
-- **Programmes de ce PC** : lesquels sont joignables, lesquels parlent avec Internet, signature vérifiée, conseil pour chacun. Les alertes disent qui a lancé le programme et, si Windows s'en souvient, quel site il contacte.
+- **Programmes de ce PC** : lesquels sont joignables, lesquels parlent avec Internet, signature vérifiée, conseil pour chacun. Une application du Microsoft Store n'est souvent pas signée elle-même : Vigilune vérifie alors la signature de son paquet, puis que le fichier est bien celui d'origine. Les alertes disent qui a lancé le programme, avec sa signature, et, si Windows s'en souvient, quel site il contacte.
 - **Pièges connus** : fausse box (ARP spoofing), second distributeur d'adresses (DHCP), contact avec un réseau dangereux connu.
 - **Bloquer et débloquer** : un programme par le pare-feu de Windows ; un appareil par la box (Bbox, Freebox ou Livebox). Toujours après votre confirmation.
+- **Mises à jour** : au démarrage, puis une fois par jour, Vigilune regarde si une nouvelle version est publiée et la propose. Rien ne s'installe sans votre clic, et un installeur qui n'est pas signé avec la clé du projet est refusé.
 
 | | |
 |---|---|
@@ -33,6 +34,8 @@
 3. Au premier lancement, répondez à « Êtes-vous chez vous ? ». La première journée est un apprentissage : les appareils trouvés sont ajoutés sans alerte.
 
 Windows 10 ou 11 (64 bits), sans droits d'administrateur. Pour voir une maison inventée, sans rien chercher sur votre réseau, lancez `vigilune.exe --demo`.
+
+Les versions 2.5 et précédentes ne savent pas se mettre à jour : installez la nouvelle une fois à la main, par-dessus l'ancienne. Votre historique est gardé.
 
 Avant de désinstaller, débloquez ce que vous aviez bloqué : les blocages sont dans la box et dans le pare-feu de Windows, ils resteraient en place.
 
@@ -56,7 +59,7 @@ Vous avez une de ces box ? Dites dans les *issues* ce qui marche ou non : ne pub
 ## Vie privée
 
 - Tout reste sur votre PC, dans `%LOCALAPPDATA%\Vigilune`. Aucun compte, aucune statistique envoyée.
-- Seul accès à Internet : le téléchargement quotidien des listes [Spamhaus DROP](https://www.spamhaus.org/drop/) et [Feodo Tracker](https://feodotracker.abuse.ch/). La comparaison se fait sur votre PC.
+- Deux accès à Internet seulement, sans rien envoyer sur vous. La recherche d'une nouvelle version sur GitHub, et le téléchargement quotidien des listes [Spamhaus DROP](https://www.spamhaus.org/drop/) et [Feodo Tracker](https://feodotracker.abuse.ch/). La comparaison se fait sur votre PC.
 - L'accès à la box est rangé dans le Gestionnaire d'identification de Windows et ne part que vers elle. La connexion est chiffrée avec une Bbox ou une Freebox ; la Livebox, elle, reçoit son mot de passe sans chiffrement, comme sur sa propre page.
 - Sur un réseau inconnu, elle demande d'abord « Êtes-vous chez vous ? ». N'examinez que votre propre réseau.
 
@@ -65,6 +68,7 @@ Vous avez une de ces box ? Dites dans les *issues* ce qui marche ou non : ne pub
 - Ce n'est ni un antivirus, ni une garantie : elle signale, vous décidez.
 - « Lancé par » et « Site probable » aident à comprendre une alerte, sans garantir qu'elle est sans danger. Ils manquent parfois : lanceur déjà fermé, ou site que Windows a oublié.
 - Elle ne voit pas ce que votre TV ou vos téléphones échangent avec Internet.
+- L'empreinte d'un programme sans signature s'affiche pour que vous puissiez la chercher vous-même sur un site d'analyse. Vigilune ne l'envoie pas.
 - Une connexion de moins de 2 secondes peut lui échapper.
 - Un téléphone à adresse privée peut revenir comme « nouveau ».
 - Un appareil bloqué n'a plus Internet, mais reste joignable dans la maison. S'il change d'adresse MAC, il échappe au blocage.
@@ -77,6 +81,7 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 - Développement : `npm run app`
 - Il faut [Node.js](https://nodejs.org), [Rust](https://rustup.rs) et les [outils C++ de Visual Studio](https://v2.tauri.app/start/prerequisites/), puis `npm install`.
 - Installeur : `npm run installeur`. Il refuse un programme qui contiendrait un chemin du PC.
+- Version à publier : `npm run publication -- "Ce qui change"`. La clé de signature n'est pas dans le dépôt ; une version modifiée doit avoir la sienne, et sa propre adresse dans `tauri.conf.json`.
 - Tests : `cargo test` dans `src-tauri`. Avec `-- --ignored`, ils lisent le vrai PC et le vrai réseau.
 - Autre dossier de données : variable `VIGILUNE_DATA`.
 - Marques des appareils : `npm update oui-data`, puis `node outils/constructeurs.mjs`.
@@ -86,6 +91,8 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 | `appareils.rs`, `presentation.rs` | trouver les appareils (ARP) et leur demander leur nom (UPnP, mDNS) |
 | `examen.rs`, `distributeur.rs`, `listes.rs` | portes risquées, DHCP, réseaux dangereux |
 | `systeme.rs`, `veille.rs`, `connaissances.rs`, `origine.rs` | programmes du PC, règles d'alerte, explications, qui les a lancés |
+| `paquet.rs` | les applications du Store : signature du paquet et empreinte du fichier |
+| `maj.rs` | la recherche et l'installation des nouvelles versions |
 | `boitier.rs` | reconnaît la box et lui parle, quelle que soit sa marque |
 | `bbox.rs`, `freebox.rs`, `livebox.rs`, `igd.rs` | la Bbox, la Freebox, la Livebox, les autres (UPnP) |
 | `debit.rs` | le débit du PC et de la maison |

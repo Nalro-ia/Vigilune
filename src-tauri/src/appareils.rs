@@ -224,6 +224,34 @@ pub fn constructeur(mac: &str) -> String {
     [9, 7, 6].iter().find_map(|n| liste.get(brut.get(..*n)?)).map(|n| n.to_string()).unwrap_or_default()
 }
 
+/// Le nom que tout le monde comprend, à la place d'un nom technique : la box porte celui de son opérateur,
+/// et son décodeur ne se confond pas avec elle. Vide si l'appareil se nomme déjà bien tout seul.
+pub fn nom_clair(genre: &str, presente: &str, nom_reseau: &str, modele: &str, marque: &str) -> &'static str {
+    let noms = [presente, nom_reseau, modele, marque].map(str::to_lowercase);
+    let dit = |mots: &[&str]| noms.iter().any(|n| mots.iter().any(|m| n.contains(m)));
+    let suivi_d_un_chiffre = |n: &String, debut: &str| n.strip_prefix(debut).is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()));
+    if genre != "box" {
+        let decodeur = dit(&["bouygtel4k"]) || noms.iter().any(|n| n.starts_with("bbox") && n.contains("tv") || suivi_d_un_chiffre(n, "stb"));
+        return if genre == "tv" && decodeur { "Décodeur TV" } else { "" };
+    }
+    // SFR nomme ses box « NB6VAC », « GEN8 » ou « BOX10H-SER-r0 », sans jamais écrire SFR.
+    if dit(&["sfr", "neufbox"]) || noms[..2].iter().any(|n| ["box", "gen", "nb"].iter().any(|d| suivi_d_un_chiffre(n, d))) {
+        "Box SFR"
+    } else if dit(&["freebox"]) {
+        "Freebox"
+    } else if dit(&["livebox"]) {
+        "Livebox"
+    } else if dit(&["proximus", "belgacom"]) {
+        "Box Proximus"
+    } else if dit(&["bbox", "bouygues"]) {
+        "Bbox"
+    } else if presente.is_empty() || noms[0] == noms[1] || noms[0].contains("gateway") {
+        "Box Internet"
+    } else {
+        ""
+    }
+}
+
 /// Première idée du type d'appareil ; l'utilisateur peut toujours la corriger.
 pub fn deviner_type(nom: &str, marque: &str) -> &'static str {
     let t = format!("{nom} {marque}").to_lowercase();
@@ -252,6 +280,32 @@ pub fn deviner_type(nom: &str, marque: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chaque_box_porte_le_nom_de_son_operateur() {
+        let nom = |presente, reseau, modele, marque| nom_clair("box", presente, reseau, modele, marque);
+        for sfr in ["BOX10H-SER-r0", "GEN8", "NB6VAC", "neufbox"] {
+            assert_eq!(nom("", sfr, "", ""), "Box SFR", "{sfr}");
+            assert_eq!(nom(sfr, sfr, "", ""), "Box SFR", "{sfr}");
+        }
+        assert_eq!(nom("Bbox", "bbox", "Bouygues Telecom Sagemcom", "Sagemcom Broadband SAS"), "Bbox");
+        assert_eq!(nom("Freebox Server", "", "", ""), "Freebox");
+        assert_eq!(nom("", "", "", "FREEBOX SAS"), "Freebox");
+        assert_eq!(nom("Orange Livebox", "livebox", "", "Sagemcom Broadband SAS"), "Livebox");
+        // Une box inconnue garde le nom qu'elle se donne, sauf s'il est technique.
+        assert_eq!(nom("FRITZ!Box 7590", "fritz", "", "AVM"), "");
+        assert_eq!(nom("", "XG-2000-r1", "", "ZTE"), "Box Internet");
+        assert_eq!(nom("Residential Gateway Device", "", "", ""), "Box Internet");
+        assert_eq!(nom("", "", "", ""), "Box Internet");
+    }
+
+    #[test]
+    fn le_decodeur_n_est_pas_la_box() {
+        assert_eq!(nom_clair("tv", "BboxTV", "Bbox-TV-001", "BboxTV", "Vantiva USA LLC"), "Décodeur TV");
+        assert_eq!(nom_clair("tv", "", "STB8", "", ""), "Décodeur TV");
+        assert_eq!(nom_clair("tv", "TV du salon", "", "", "LG"), "");
+        assert_eq!(nom_clair("telephone", "", "BOX10H-SER-r0", "", ""), "");
+    }
 
     fn r(masque: u8) -> Reseau {
         Reseau { cle: String::new(), ip: Ipv4Addr::new(192, 168, 1, 10), masque, passerelle: Ipv4Addr::new(192, 168, 1, 254), mac_locale: String::new(), identite: String::new(), nom: String::new() }

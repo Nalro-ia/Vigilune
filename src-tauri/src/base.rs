@@ -142,6 +142,8 @@ pub struct Appareil {
     /// Le nom et le modèle que l'appareil donne lui-même.
     pub presente: String,
     pub modele: String,
+    /// Un nom compréhensible quand le sien est technique, sinon rien.
+    pub nom_clair: &'static str,
     /// « Wi-Fi » ou « câble », d'après la box.
     pub lien: String,
     /// Le Wi-Fi mesuré par la box : bande en GHz, signal en dBm, vitesse en Mb/s, heure de la mesure (0 : jamais).
@@ -153,6 +155,13 @@ pub struct Appareil {
     pub examen: i64,
     /// Depuis quand la box lui coupe Internet, à la demande de l'utilisateur (0 : non).
     pub bloque: i64,
+}
+
+impl Appareil {
+    /// Le nom affiché partout : celui de l'utilisateur d'abord.
+    pub fn nom_affiche(&self) -> String {
+        [&self.nom, self.nom_clair, &self.presente, &self.nom_reseau, &self.mac].into_iter().find(|n| !n.is_empty()).unwrap_or_default().to_string()
+    }
 }
 
 /// Enregistre la décision de l'utilisateur sur un appareil.
@@ -182,7 +191,8 @@ pub fn appareils(c: &Connection, reseau: &str) -> Result<Vec<Appareil>> {
     )?
     .query_map([reseau], |l| {
         let mac: String = l.get(0)?;
-        Ok(Appareil {
+        let mut a = Appareil {
+            nom_clair: "",
             mac_aleatoire: crate::appareils::mac_aleatoire(&mac),
             mac,
             ip: l.get(1)?,
@@ -203,7 +213,14 @@ pub fn appareils(c: &Connection, reseau: &str) -> Result<Vec<Appareil>> {
             mesure: l.get(16)?,
             examen: l.get(17)?,
             bloque: l.get(18)?,
-        })
+        };
+        // La box ne se renomme pas : c'est elle qui mène à Internet, et Vigilune lui donne le nom de son opérateur.
+        if reseau.ends_with(&format!(" via {}", a.ip)) {
+            (a.genre, a.statut, a.nouveau) = ("box".into(), "connu".into(), false);
+            a.nom.clear();
+        }
+        a.nom_clair = crate::appareils::nom_clair(&a.genre, &a.presente, &a.nom_reseau, &a.modele, &a.marque);
+        Ok(a)
     })?
     .collect()
 }

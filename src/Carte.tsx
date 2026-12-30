@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { nomAppareil, wifi, type Appareil, type Etat } from "./coeur";
+import { laBox, nomAppareil, wifi, type Appareil, type Etat } from "./coeur";
 import { TRANCHES, type Vue } from "./points";
 
 /** Couleurs de la carte, en rouge, vert, bleu. */
@@ -76,7 +76,9 @@ const rvb = (teinte: string) => teinte.split(",").map(Number);
 function placer(etat: Etat, enLigne: (a: Appareil) => boolean, avant: Map<string, Neurone>): Neurone[] {
   const ouverture = avant.size === 0;
   let rang = 0;
-  const tous = etat.appareils.filter((a) => a.type !== "box").sort((a, b) => a.type.localeCompare(b.type) || a.mac.localeCompare(b.mac));
+  // La box est déjà au centre. Une ancienne box, débranchée, n'a plus rien à faire ici.
+  const centre = laBox(etat);
+  const tous = etat.appareils.filter((a) => a !== centre && (a.type !== "box" || enLigne(a))).sort((a, b) => a.type.localeCompare(b.type) || a.mac.localeCompare(b.mac));
   const dedans = tous.filter(enLigne), dehors = tous.filter((a) => !enLigne(a));
   const neurone = (a: Appareil, place: Partial<Neurone>): Neurone => {
     const r = hasard(a.mac), present = enLigne(a), cable = a.lien === "câble";
@@ -142,7 +144,7 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
   brillent.current = montres;
   const cherche = useRef(false);
   cherche.current = etat.scan_en_cours;
-  const box = etat.appareils.find((a) => a.type === "box");
+  const box = laBox(etat);
 
   useEffect(() => {
     const c = toile.current!, x = c.getContext("2d")!;

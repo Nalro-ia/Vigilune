@@ -14,8 +14,10 @@ mod freebox;
 mod igd;
 mod listes;
 mod livebox;
+mod maj;
 mod origine;
 mod page;
+mod paquet;
 mod parefeu;
 mod presentation;
 mod systeme;
@@ -78,6 +80,9 @@ struct Vigilune {
     debit: Mutex<debit::Releve>,
     /// Les programmes coupés par le pare-feu de Windows, en minuscules.
     bloques: RwLock<HashSet<String>>,
+    /// La version publiée après celle-ci, s'il y en a une.
+    nouvelle: Mutex<Option<maj::Nouvelle>>,
+    maj_en_cours: AtomicBool,
 }
 
 type Partage = Arc<Vigilune>;
@@ -505,7 +510,7 @@ fn texte<T>(r: rusqlite::Result<T>) -> Result<T, String> {
 }
 
 #[tauri::command(async)]
-fn etat(s: State<Partage>) -> Result<Value, String> {
+fn etat(app: AppHandle, s: State<Partage>) -> Result<Value, String> {
     s.affichee.store(true, Ordering::Relaxed);
     let niveau = texte(s.niveau())?;
     let reseau = s.cle_reseau();
@@ -525,6 +530,8 @@ fn etat(s: State<Partage>) -> Result<Value, String> {
     Ok(json!({
         "box": vue_box,
         "demo": s.demo,
+        "version": app.package_info().version.to_string(),
+        "nouvelle": s.nouvelle.lock().unwrap_or_else(|e| e.into_inner()).clone(),
         "ailleurs": ailleurs,
         "passerelle": s.reseau.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.passerelle.to_string()).unwrap_or_default(),
         "bloques": bloques,
@@ -681,8 +688,7 @@ fn a_bloquer(s: &Vigilune, mac: &str) -> Result<(String, usize), String> {
     if !s.boitier.vue().pilotable {
         return Err("Vigilune ne sait pas commander cette box. Faites-le depuis sa page de réglages.".into());
     }
-    let nom = [&a.nom, &a.presente, &a.nom_reseau, &a.mac].into_iter().find(|n| !n.is_empty()).cloned().unwrap_or_default();
-    Ok((nom, tous.iter().filter(|b| b.bloque > 0 && b.mac != mac).count()))
+    Ok((a.nom_affiche(), tous.iter().filter(|b| b.bloque > 0 && b.mac != mac).count()))
 }
 
 /// Avant de confirmer : est-ce possible, et qu'est-ce que la box va changer d'autre ?
@@ -743,6 +749,19 @@ fn bloquer_programme(s: State<Partage>, chemin: String, bloquer: bool) -> Result
     let (quoi, detail) = if bloquer { ("bloqué", "Le pare-feu de Windows lui coupe le réseau, dans les deux sens.") } else { ("débloqué", "Il retrouve le réseau.") };
     texte(base::noter(&s.base(), "info", "programme", &format!("{nom} : {quoi}"), &format!("{detail} Fichier : {chemin}")))?;
     Ok(())
+}
+
+/// L'empreinte d'un programme déjà relevé. Elle s'affiche ici ; Vigilune ne l'envoie nulle part.
+#[tauri::command(async)]
+fn empreinte(s: State<Partage>, chemin: String) -> Result<String, String> {
+    if s.demo {
+        return Err(demo::REFUS.into());
+    }
+    let connu: i64 = texte(s.base().query_row("SELECT COUNT(*) FROM portes WHERE chemin = ?1", [&chemin], |l| l.get(0)))?;
+    if connu == 0 {
+        return Err("Programme inconnu.".into());
+    }
+    paquet::empreinte(&chemin).ok_or_else(|| "Windows ne laisse pas lire ce fichier, ou il a été supprimé.".into())
 }
 
 #[tauri::command(async)]
@@ -816,10 +835,12 @@ fn main() {
     let demo = arguments.iter().any(|a| a == demo::OPTION);
     let dossier = demo.then(|| std::env::temp_dir().join("Vigilune-demo"))
         .or_else(|| std::env::var_os("VIGILUNE_DATA").map(PathBuf::from))
+        // Fixé à la construction, pour les essais de mise à jour : absent de la version livrée.
+        .or_else(|| option_env!("VIGILUNE_DOSSIER_ESSAI").map(PathBuf::from))
         .or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Vigilune")))
         .expect("Dossier de données introuvable");
     // Avant la fenêtre, qui relit sa place dès son ouverture.
-    let reprise = if demo || std::env::var_os("VIGILUNE_DATA").is_some() {
+    let reprise = if demo || std::env::var_os("VIGILUNE_DATA").is_some() || option_env!("VIGILUNE_DOSSIER_ESSAI").is_some() {
         Ok(())
     } else {
         std::fs::create_dir_all(&dossier).map_err(Into::into).and_then(|_| base::reprendre(&dossier.with_file_name("Sentinelle"), &dossier)).map_err(|e| e.to_string())
@@ -832,6 +853,7 @@ fn main() {
     }
     application
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--discret"])))
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -839,7 +861,7 @@ fn main() {
                 .with_filename(fichier_fenetre)
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![etat, debit, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme])
+        .invoke_handler(tauri::generate_handler![etat, debit, definir_foyer, definir_appareil, examiner, accepter_service, definir_porte, intrusions_lues, scanner, sonder, ouvrir_page, fermer_page, connecter_box, oublier_box, ouvertures_lues, prevoir_blocage, bloquer_appareil, debloquer_appareil, bloquer_programme, empreinte, maj::chercher_maj, maj::installer_maj, maj::page_maj])
         .setup(move |app| {
             reprise?;
             std::fs::create_dir_all(&dossier)?;
@@ -869,6 +891,8 @@ fn main() {
                 boitier: boitier::Boitier::new(),
                 debit: Mutex::new(debit::Releve::default()),
                 bloques: RwLock::new(if demo { HashSet::new() } else { parefeu::bloques() }),
+                nouvelle: Mutex::new(None),
+                maj_en_cours: AtomicBool::new(false),
             });
             app.manage(s.clone());
 
@@ -912,6 +936,7 @@ fn main() {
                 });
                 return Ok(());
             }
+            maj::demarrer(app.handle(), &s);
             let (a, b) = (app.handle().clone(), s.clone());
             std::thread::spawn(move || boucle_veille(a, b));
             let a = app.handle().clone();

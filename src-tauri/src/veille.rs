@@ -62,6 +62,10 @@ fn est_vigilune(chemin: &str) -> bool {
     MOI.get_or_init(|| std::env::current_exe().map(|c| c.display().to_string()).unwrap_or_default()).eq_ignore_ascii_case(chemin)
 }
 
+fn signe_par(s: &Signature) -> String {
+    format!("Signé par {}{}", s.editeur, if s.paquet { " (c'est son paquet d'installation qui est signé, et le fichier est bien celui d'origine)" } else { "" })
+}
+
 /// Niveau (info, attention, critique) et explication en français simple.
 pub fn evaluer(o: &Observation) -> (&'static str, String) {
     let risque = dossier_risque(&o.chemin);
@@ -88,7 +92,7 @@ pub fn evaluer(o: &Observation) -> (&'static str, String) {
         } else if o.chemin.is_empty() || !signe {
             ("attention", "Programme sans signature reconnue qui parle avec Internet. Fréquent pour un outil fait maison ou libre.".into())
         } else {
-            ("info", format!("Signé par {}.", o.signature.editeur))
+            ("info", format!("{}.", signe_par(&o.signature)))
         };
     }
     if !o.exposee {
@@ -114,9 +118,9 @@ pub fn evaluer(o: &Observation) -> (&'static str, String) {
         return ("attention", "Programme sans signature reconnue, joignable par les autres appareils si le pare-feu l'autorise.".into());
     }
     if o.udp {
-        return ("info", format!("Signé par {}. Sert en général à trouver les appareils proches.", o.signature.editeur));
+        return ("info", format!("{}. Sert en général à trouver les appareils proches.", signe_par(&o.signature)));
     }
-    ("attention", format!("Signé par {}, mais joignable par les autres appareils si le pare-feu l'autorise. Est-ce voulu ?", o.signature.editeur))
+    ("attention", format!("{}, mais joignable par les autres appareils si le pare-feu l'autorise. Est-ce voulu ?", signe_par(&o.signature)))
 }
 
 /// Regroupe les connexions brutes : une ligne par programme et par porte.
@@ -219,7 +223,9 @@ pub fn enregistrer_portes(c: &Connection, vues: &[Observation], services: &HashM
             }
             Some((signature, editeur, statut, ouverte)) => {
                 // Même programme, autre signature : le fichier a été remplacé, l'autorisation ne tient plus.
-                let remplace = (signature != o.signature.etat || editeur != o.signature.editeur) && o.signature.etat != "illisible" && signature != "illisible";
+                // Un paquet vérifié pour la première fois n'est pas un remplacement : avant, Vigilune ne savait pas le lire.
+                let mieux_lu = o.signature.paquet && signature != "valide" && signature != "alteree";
+                let remplace = !mieux_lu && (signature != o.signature.etat || editeur != o.signature.editeur) && o.signature.etat != "illisible" && signature != "illisible";
                 // « C'est réglé » vaut tant que le programme ne revient pas.
                 let revient = statut == "regle";
                 let statut = if remplace || revient { "a_verifier" } else { statut.as_str() };
@@ -275,12 +281,14 @@ pub fn retenir_nom(c: &Connection, reseau: &str, mac: &str, nom: &str) -> Result
 pub fn enregistrer_presentations(c: &Connection, r: &Reseau, cartes: &HashMap<std::net::Ipv4Addr, Carte>, trouves: &[Trouve]) -> Result<()> {
     for t in trouves {
         if let Some(carte) = cartes.get(&t.ip) {
+            // Un répéteur ou un second routeur se dit « box » lui aussi : la vraie est celle qui mène à Internet.
+            let genre = if carte.genre == "box" && t.ip != r.passerelle { "" } else { &carte.genre };
             c.execute(
                 "UPDATE appareils SET presente = CASE WHEN ?3 = '' THEN presente ELSE ?3 END,
                     modele = CASE WHEN ?4 = '' THEN modele ELSE ?4 END,
                     type = CASE WHEN ?5 = '' OR statut = 'connu' THEN type ELSE ?5 END
                  WHERE reseau = ?1 AND mac = ?2",
-                params![r.cle, t.mac, carte.nom, carte.modele, carte.genre],
+                params![r.cle, t.mac, carte.nom, carte.modele, genre],
             )?;
         }
     }
@@ -333,7 +341,8 @@ pub fn enregistrer_appareils(c: &Connection, r: &Reseau, trouves: &[Trouve], car
             params![r.cle, t.mac, t.ip.to_string(), t.nom, marque, genre, statut, nouveau, quand],
         )?;
         let presente = cartes.get(&t.ip).map(|c| c.nom.clone()).unwrap_or_default();
-        let qui = [&presente, &t.nom, &marque].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| "Appareil sans nom".into());
+        let clair = appareils::nom_clair(genre, &presente, &t.nom, "", &marque);
+        let qui = [clair, &presente, &t.nom, &marque].into_iter().find(|s| !s.is_empty()).unwrap_or("Appareil sans nom").to_string();
         let e = base::noter(
             c,
             if nouveau { "attention" } else { "info" },
@@ -379,7 +388,7 @@ pub fn verifier_blocages(c: &Connection, reseau: &str, coupes: &[String]) -> Res
             continue;
         }
         c.execute("UPDATE appareils SET bloque = ?3 WHERE reseau = ?1 AND mac = ?2", params![reseau, a.mac, if coupe { maintenant() } else { 0 }])?;
-        let nom = [a.nom, a.presente, a.nom_reseau, a.mac].into_iter().find(|n| !n.is_empty()).unwrap_or_default();
+        let nom = a.nom_affiche();
         alertes.push(if coupe {
             base::noter(c, "attention", "appareil", &format!("{nom} est bloqué"), "La box lui coupe Internet. Pour le lui rendre, ouvrez sa fiche et cliquez sur « Débloquer ».")?
         } else {
@@ -640,6 +649,24 @@ mod tests {
         assert_eq!(voir(true, w(-52)), attendu("5", -52, 866, true));
         assert_eq!(voir(true, None), attendu("5", -52, 866, true), "sans nouvelle mesure, la dernière reste");
         assert_eq!(voir(false, w(-90)), attendu("5", -52, 866, true), "un absent ne compte pas");
+    }
+
+    #[test]
+    fn la_box_porte_le_nom_de_son_operateur() {
+        let (c, r) = (memoire(), Reseau { cle: "192.168.1.0/24 via 192.168.1.254".into(), ..maison() });
+        let mut carte = Carte::default();
+        (carte.nom, carte.genre) = ("Repeteur".into(), "box".into());
+        let mut box_ = t(254, "22:00:00:00:00:FE");
+        box_.nom = "BOX10H-SER-r0".into();
+        enregistrer_appareils(&c, &r, &[box_, t(30, "22:00:00:00:00:30")], &HashMap::from([(std::net::Ipv4Addr::new(192, 168, 1, 30), carte)])).unwrap();
+        // Un nom donné à la main avant cette version ne compte plus pour la box.
+        base::nommer(&c, &r.cle, "22:00:00:00:00:FE", "Ma boite", "autre", "surveille").unwrap();
+        let tous = base::appareils(&c, &r.cle).unwrap();
+        let lire = |mac: &str| tous.iter().find(|a| a.mac == mac).map(|a| (a.nom_affiche(), a.genre.clone(), a.statut.clone())).unwrap();
+        assert_eq!(lire("22:00:00:00:00:FE"), ("Box SFR".into(), "box".into(), "connu".into()));
+        // Un répéteur qui se dit « box » ne prend pas sa place.
+        assert_eq!(lire("22:00:00:00:00:30").0, "Repeteur");
+        assert_ne!(lire("22:00:00:00:00:30").1, "box");
     }
 
     #[test]

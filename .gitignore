@@ -8,3 +8,5 @@ src-tauri/gen/
 .env*
 fenetre.json
 src-tauri/licences-tierces.txt
+publication/
+*.key
