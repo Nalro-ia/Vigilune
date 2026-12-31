@@ -13,6 +13,7 @@
 ## Ce qu'elle fait
 
 - **Carte vivante** : chaque appareil relié à la box, en ligne ou non, et une alerte à chaque nouvel arrivant.
+- **Trois globes au choix** : la Terre de nuit, un Bouclier ou une Atmosphère, dans **Paramètres**. La lumière court plus vite quand la maison échange davantage avec Internet. Le bouton **Animation** arrête le mouvement.
 - **Présence sur 7 jours** : dans la fiche de chaque appareil, les heures où il était là. Un inconnu présent toutes les nuits se voit d'un coup d'œil.
 - **Débit en direct** : ce qui passe par ce PC, chaque seconde, et par toute la maison quand la box le dit. Vigilune lit des compteurs : ce n'est pas un test de vitesse, rien n'est téléchargé.
 - **Légère** : la carte s'affiche en une à deux secondes. Fenêtre fermée, la veille prend moins de 1 % d'un cœur du processeur (mesuré sur un PC de bureau).
@@ -32,6 +33,7 @@
 | ![Appareils](docs/appareils.png) | ![Programmes](docs/programmes.png) |
 | ![Protection](docs/protection.png) | ![Ma box](docs/box.png) |
 | ![Que faire, pas à pas](docs/conseil.png) | ![Journal](docs/journal.png) |
+| ![Le globe Bouclier](docs/bouclier.png) | ![Le globe Atmosphère](docs/atmosphere.png) |
 
 ## Installer
 
