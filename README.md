@@ -10,30 +10,49 @@
 
 *Toutes les images viennent du mode démonstration : les noms, adresses et appareils sont inventés.*
 
+[Installer](#installer) · [Avec quelle box ?](#avec-quelle-box-) · [Vie privée](#vie-privée) · [Limites](#limites) · [Développeurs](#pour-les-développeurs) · [Licence](#licence)
+
 ## Ce qu'elle fait
 
+### Voir sa maison
+
 - **Carte vivante** : chaque appareil relié à la box, en ligne ou non, et une alerte à chaque nouvel arrivant.
-- **Trois globes au choix** : la Terre de nuit, un Bouclier ou une Atmosphère, dans **Paramètres**. La lumière court plus vite quand la maison échange davantage avec Internet. Le bouton **Animation** arrête le mouvement.
-- **Présence sur 7 jours** : dans la fiche de chaque appareil, les heures où il était là. Un inconnu présent toutes les nuits se voit d'un coup d'œil.
+- **Trois globes au choix** : la Terre de nuit, un Bouclier ou une Atmosphère. La lumière court plus vite quand la maison échange davantage avec Internet. Le bouton **Animation** arrête le mouvement.
 - **Débit en direct** : ce qui passe par ce PC, chaque seconde, et par toute la maison quand la box le dit. Vigilune lit des compteurs : ce n'est pas un test de vitesse, rien n'est téléchargé.
-- **Légère** : la carte s'affiche en une à deux secondes. Fenêtre fermée, la veille prend moins de 1 % d'un cœur du processeur (mesuré sur un PC de bureau).
-- **« C'est quoi, cet appareil ? »** : marque, nom, indices, et un pas à pas pour le reconnaître.
+- **Présence sur 7 jours** : dans la fiche de chaque appareil, les heures où il était là. Un inconnu présent toutes les nuits se voit d'un coup d'œil.
+- **« C'est quoi, cet appareil ? »** : marque, nom, indices, et un pas à pas pour le reconnaître. Pour un téléphone, un code à scanner suffit : il dit lui-même qui il est.
+
+### Repérer un problème
+
 - **Examen quotidien** : 40 portes risquées testées sur chaque appareil. Elle frappe, elle n'entre pas, et n'essaie aucun mot de passe.
-- **« Que faire ? » pas à pas** : chaque accès risqué est expliqué dans la fiche de l'appareil, avec les menus à ouvrir, dans l'ordre.
-- **Journal par jour** : aujourd'hui, 7 jours, 30 jours ou tout, avec la date, l'heure, une recherche et un tri des alertes.
-- **Programmes de ce PC** : lesquels sont joignables, lesquels parlent avec Internet, signature vérifiée, conseil pour chacun. Une application du Microsoft Store n'est souvent pas signée elle-même : Vigilune vérifie alors la signature de son paquet, puis que le fichier est bien celui d'origine. Les alertes disent qui a lancé le programme, avec sa signature, et, si Windows s'en souvient, quel site il contacte.
+- **Programmes de ce PC** : lesquels sont joignables, lesquels parlent avec Internet, qui les a lancés, signature vérifiée, conseil pour chacun. Pour une application du Microsoft Store non signée elle-même, Vigilune vérifie la signature de son paquet, puis que le fichier est bien celui d'origine.
+- **Portes ouvertes à Internet** : ce que la box laisse entrer, et comment supprimer une règle devenue inutile.
 - **Pièges connus** : fausse box (ARP spoofing), second distributeur d'adresses (DHCP), contact avec un réseau dangereux connu.
+- **Journal par jour** : aujourd'hui, 7 jours, 30 jours ou tout, avec une recherche et un tri des alertes.
+
+### Agir
+
+- **« Que faire ? » pas à pas** : chaque accès risqué est expliqué dans la fiche de l'appareil, avec les menus à ouvrir, dans l'ordre.
 - **Bloquer et débloquer** : un programme par le pare-feu de Windows ; un appareil par la box (Bbox, Freebox ou Livebox). Toujours après votre confirmation.
-- **Nouvel appareil = bloqué**, au choix et éteint au départ : la box coupe Internet à chaque nouvel arrivant, jusqu'à ce que vous disiez « C'est à moi ». À activer dans **Protection**.
-- **Mises à jour** : au démarrage, puis une fois par jour, Vigilune regarde si une nouvelle version est publiée et la propose. Rien ne s'installe sans votre clic, et un installeur qui n'est pas signé avec la clé du projet est refusé.
+- **Nouvel appareil = bloqué**, au choix et éteint au départ : la box coupe Internet à chaque nouvel arrivant, jusqu'à ce que vous disiez « C'est à moi ».
+
+### Se faire oublier
+
+- **Fenêtre fermée, la veille continue** près de l'horloge. Elle peut démarrer avec Windows.
+- **Légère** : fenêtre fermée, la veille prend autour de 1 % d'un cœur du processeur. La carte s'affiche en une à deux secondes ; animée, elle prend 20 à 30 % d'un cœur, moins si vous coupez l'animation (mesuré sur un PC de bureau).
+- **Mises à jour proposées** : au démarrage, puis une fois par jour. Rien ne s'installe sans votre clic, et un installeur qui n'est pas signé avec la clé du projet est refusé.
+
+## En images
 
 | | |
 |---|---|
-| ![Accueil](docs/accueil.png) | ![Fiche d'un appareil](docs/fiche.png) |
-| ![Appareils](docs/appareils.png) | ![Programmes](docs/programmes.png) |
-| ![Protection](docs/protection.png) | ![Ma box](docs/box.png) |
-| ![Que faire, pas à pas](docs/conseil.png) | ![Journal](docs/journal.png) |
-| ![Le globe Bouclier](docs/bouclier.png) | ![Le globe Atmosphère](docs/atmosphere.png) |
+| **Accueil** : ce qui demande votre avis, puis la carte<br>![Accueil](docs/accueil.png) | **Fiche d'un appareil** : adresse, sécurité, présence<br>![Fiche d'un appareil](docs/fiche.png) |
+| **Que faire ?** : les étapes, dans l'ordre<br>![Que faire, pas à pas](docs/conseil.png) | **Appareils** : tout ce qui est branché à la maison<br>![Appareils](docs/appareils.png) |
+| **Programmes** : ce que ce PC ouvre ou contacte<br>![Programmes](docs/programmes.png) | **Protection** : ce qui est coupé, ce qui est surveillé<br>![Protection](docs/protection.png) |
+| **Ma box** : la porte d'entrée de la maison<br>![Ma box](docs/box.png) | **Journal** : ce qui a changé, jour par jour<br>![Journal](docs/journal.png) |
+| **Globe Bouclier**<br>![Le globe Bouclier](docs/bouclier.png) | **Globe Atmosphère**<br>![Le globe Atmosphère](docs/atmosphere.png) |
+
+Le globe se choisit dans **Paramètres → Globe de l'accueil**.
 
 ## Installer
 
@@ -45,11 +64,20 @@
 
 Windows 10 ou 11 (64 bits), sans droits d'administrateur. Pour voir une maison inventée, sans rien chercher sur votre réseau, lancez `vigilune.exe --demo`.
 
-Les versions 2.5 et précédentes ne savent pas se mettre à jour : installez la nouvelle une fois à la main, par-dessus l'ancienne. Votre historique est gardé.
+### Mettre à jour
+
+- **Depuis la 2.6** : Vigilune propose elle-même la nouvelle version. On peut aussi la chercher dans **Paramètres**.
+- **Depuis la 2.5 ou avant** : installez la nouvelle une fois à la main, par-dessus l'ancienne.
+
+Dans les deux cas, votre historique et vos réglages sont gardés. Ce qui change à chaque version est dans la [liste des versions](https://github.com/Nalro-ia/Vigilune/releases).
+
+### Désinstaller
 
 Avant de désinstaller, débloquez ce que vous aviez bloqué : les blocages sont dans la box et dans le pare-feu de Windows, ils resteraient en place.
 
 ## Avec quelle box ?
+
+La box se connecte dans **Ma box → Accès de Vigilune à la box**. Sans cet accès, Vigilune fonctionne, mais voit moins de choses et ne peut bloquer aucun appareil.
 
 | | Bbox | Freebox | Livebox 4 et plus | Autres box (SFR…) |
 |---|---|---|---|---|
@@ -109,6 +137,10 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 | `paquet.rs` | les applications du Store : signature du paquet et empreinte du fichier |
 | `maj.rs` | la recherche et l'installation des nouvelles versions |
 | `rapport.rs` | le rapport de problème, et le nettoyage de ses messages |
+| `main.rs`, `base.rs` | le démarrage, les tâches de fond, la mémoire SQLite |
+| `etapes.rs` | les pas à pas de « Que faire ? » |
+| `page.rs` | la page qu'un téléphone ouvre pour se présenter |
+| `coffre.rs` | l'accès à la box, dans le Gestionnaire d'identification de Windows |
 | `boitier.rs` | reconnaît la box et lui parle, quelle que soit sa marque |
 | `bbox.rs`, `freebox.rs`, `livebox.rs`, `igd.rs` | la Bbox, la Freebox, la Livebox, les autres (UPnP) |
 | `debit.rs` | le débit du PC et de la maison |
@@ -116,7 +148,8 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 | `presence.rs` | les heures de présence des appareils |
 | `parefeu.rs` | le pare-feu de Windows |
 | `demo.rs` | la maison inventée |
-| `src/App.tsx`, `src/Debit.tsx`, `src/Presence.tsx` | les pages, les cadres du débit, l'historique de présence |
+| `src/App.tsx`, `src/Journal.tsx`, `src/Debit.tsx`, `src/Presence.tsx` | les pages, le journal, les cadres du débit, l'historique de présence |
+| `src/coeur.ts` | les demandes de l'écran au cœur en Rust |
 | `src/Carte.tsx`, `src/globe.ts`, `src/globe.worker.ts` | la carte vivante ; le globe (Terre, Bouclier ou Atmosphère) est dessiné à part par la carte graphique, pour ne pas figer la fenêtre |
 
 Pour ajouter une box, `freebox.rs` sert de modèle : lire, prévoir, bloquer, relire pour confirmer, et tout remettre en place.
@@ -130,4 +163,4 @@ Pour ajouter une box, `freebox.rs` sert de modèle : lire, prévoir, bloquer, re
 
 Pour tout autre usage, demandez d'abord l'accord de l'auteur dans les *issues*. Le nom « Vigilune » et son logo ne sont pas cédés. Ce texte est un résumé : seule la licence fait foi.
 
-Données de tiers : [TIERS.md](TIERS.md).
+Données et logiciels de tiers : [TIERS.md](TIERS.md).

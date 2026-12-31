@@ -1,4 +1,6 @@
-# Données de tiers
+# Données et logiciels de tiers
+
+## Marques des appareils
 
 `src-tauri/src/constructeurs.txt` (marques des appareils) est tiré du paquet [oui-data](https://www.npmjs.com/package/oui-data), lui-même issu du registre public de l'IEEE. Licence de ce paquet :
 
@@ -28,4 +30,14 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ```
 
+## Terre de nuit
+
 `src/globes/nasa-terre-de-nuit.jpg` (la Terre de nuit du globe de l'accueil) est une réduction de l'image [Black Marble 2016](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/) de la NASA (NASA Earth Observatory). Son aperçu `src/globes/terre.jpg` en est tiré. La NASA ne soutient ni ce programme ni son auteur.
+
+## Réseaux dangereux connus
+
+Les listes [Spamhaus DROP](https://www.spamhaus.org/drop/) et [Feodo Tracker](https://feodotracker.abuse.ch/) (abuse.ch) ne sont pas dans ce dépôt : Vigilune les télécharge une fois par jour.
+
+## Logiciels
+
+Les licences des composants Rust et JavaScript inclus dans le programme sont réunies à chaque construction par `outils/licences.mjs`, dans le fichier `licences-tierces.txt` installé à côté de Vigilune.
