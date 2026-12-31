@@ -5,6 +5,10 @@ import {
   type Appareil, type Etat, type Ouverture, type Porte, type Service,
 } from "./coeur";
 import { allure, Carte, ICONES } from "./Carte";
+import { styleChoisi, type Style } from "./globe";
+import imageAtmosphere from "./globes/atmosphere.jpg";
+import imageBouclier from "./globes/bouclier.jpg";
+import imageTerre from "./globes/terre.jpg";
 import { Debits } from "./Debit";
 import { Journal, Lignes } from "./Journal";
 import { Presence } from "./Presence";
@@ -289,6 +293,7 @@ function Titre({ children, note, action }: { children: ReactNode; note?: ReactNo
 }
 
 const DESSINS = {
+  globe: <><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.500c3 2.500 3.500 5.500 3.500 8.500s-.5 6-3.500 8.500c-3-2.500-3.500-5.500-3.500-8.500s.5-6 3.500-8.500Z" /></>,
   arrivee: <><rect x="4" y="3" width="10" height="18" rx="2" /><path d="M8 17.500h2M18.500 8v8M14.800 12h7.400" /></>,
   coupe: <><circle cx="12" cy="12" r="9" /><path d="m5.700 5.700 12.600 12.600" /></>,
   veille: <><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z" /><circle cx="12" cy="12" r="2.800" /></>,
@@ -443,11 +448,11 @@ function Accueil({ etat, traiter, agir, aller, programmes }: { etat: Etat; trait
       {etat.appareils.length === 0 && etat.reseau && <p className="vide">La première recherche prend quelques secondes.</p>}
       {etat.appareils.length > 0 && (
         <section className="vue-carte">
-          <Carte etat={etat} anime={anime} alertes={new Set(services.map((s) => s.mac))} montres={montres} enLigne={(a) => present(etat, a)} choisi={choisi} choisir={setChoisi}
+          <Carte style={styleChoisi()} etat={etat} anime={anime} alertes={new Set(services.map((s) => s.mac))} montres={montres} enLigne={(a) => present(etat, a)} choisi={choisi} choisir={setChoisi}
             fiche={appareil && <Fiche a={appareil} etat={etat} agir={agir} fermer={() => setChoisi("")} />} />
           <p className="legende">
               <span className="connu">De la maison</span><span className="a_identifier">À identifier</span><span className="surveille">Surveillé</span><span className="bloque">Bloqué</span><span className="absent">Hors ligne</span>
-              <small>Dans la sphère : en ligne. Dehors : déconnecté. Trait épais : câble. Trait fin : Wi-Fi faible. Plus la lumière va vite, plus la liaison est rapide. Cliquez sur un appareil pour l'ouvrir.</small>
+              <small>Dans la sphère : en ligne. Dehors : déconnecté. Trait épais : câble. Trait fin : Wi-Fi faible. Plus la lumière va vite et brille, plus la maison échange avec Internet. Cliquez sur un appareil pour l'ouvrir.</small>
           </p>
         </section>
       )}
@@ -1287,6 +1292,29 @@ function LigneOuverture({ o, etat }: { o: Ouverture; etat: Etat }) {
   );
 }
 
+const GLOBES: [Style, string, string, string][] = [
+  ["terre", "Terre", "La vraie Terre, la nuit, avec ses villes allumées et la Lune.", imageTerre],
+  ["bouclier", "Bouclier", "Un champ de force, et trois sentinelles qui en font le tour.", imageBouclier],
+  ["atmosphere", "Atmosphère", "Une planète d'énergie, ses aurores et son lever d'étoile.", imageAtmosphere],
+];
+function ChoixGlobe() {
+  const [style, setStyle] = useState(styleChoisi);
+  return (
+    <Bloc classe="large" dessin={DESSINS.globe} titre="Globe de l'accueil" statut={GLOBES.find(([s]) => s === style)![1]} note="Il montre les mêmes appareils et les mêmes couleurs. Seul le décor change.">
+      <div className="globes" role="radiogroup" aria-label="Globe de l'accueil">
+        {GLOBES.map(([s, nom, note, image]) => (
+          <label key={s}>
+            <input type="radio" name="globe" checked={s === style} onChange={() => { localStorage.setItem("globe", s); setStyle(s); }} />
+            <img src={image} alt="" />
+            <span><b>{nom}</b>{note}</span>
+          </label>
+        ))}
+      </div>
+      <p><small>Terre de nuit : photo de la NASA (Earth Observatory).</small></p>
+    </Bloc>
+  );
+}
+
 function Parametres({ etat, setErreur }: { etat: Etat; setErreur: (e: string) => void }) {
   const [auto, setAuto] = useState<boolean | null>(null);
   useEffect(() => {
@@ -1310,6 +1338,7 @@ function Parametres({ etat, setErreur }: { etat: Etat; setErreur: (e: string) =>
           <p>Fermer la fenêtre n'arrête pas la veille : Vigilune se range près de l'horloge. Pour l'arrêter vraiment, faites un clic droit sur son icône.</p>
         </Bloc>
         <Version etat={etat} />
+        <ChoixGlobe />
         <Bloc dessin={DESSINS.veille} titre="Ce que Vigilune voit" note="Et ce qu'elle ne peut pas voir, pour savoir sur quoi compter.">
           <h3>Elle voit</h3>
           <ul>

@@ -224,6 +224,15 @@ main .bloc { display: grid; gap: 14px; align-content: start; margin-top: 18px; p
 .grille { display: grid; gap: 18px; margin-top: 18px; }
 main .grille .bloc { margin: 0; }
 @media (min-width: 1100px) { .grille { grid-template-columns: 1fr 1fr; } .grille .large { grid-column: 1 / -1; } }
+.globes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.globes label { position: relative; overflow: hidden; border: 1.5px solid #ffffff1f; border-radius: 14px; background: #0c121b; cursor: pointer; transition: border-color .15s; }
+.globes label:hover { border-color: #46546a; }
+.globes label:has(:checked) { border-color: var(--vert); }
+.globes label:has(:focus-visible) { outline: 2px solid var(--vert); outline-offset: 3px; }
+.globes input { position: absolute; top: 12px; right: 12px; width: 18px; height: 18px; margin: 0; accent-color: var(--vert); outline: none; }
+.globes img { display: block; width: 100%; aspect-ratio: 480 / 313; object-fit: cover; }
+.globes span { display: block; padding: 10px 14px 14px; color: var(--doux); font-size: 14px; }
+.globes b { display: block; color: var(--texte); font-size: 15px; }
 [role=switch] { position: relative; flex: none; width: 46px; height: 26px; margin: 0; padding: 0; appearance: none; border: 1px solid #46546a; border-radius: 13px; background: var(--panneau2); cursor: pointer; transition: background .15s; }
 [role=switch]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--doux); transition: transform .15s; }
 [role=switch]:checked { border-color: var(--vert); background: var(--vert); }
@@ -235,8 +244,10 @@ code { font-family: Consolas, monospace; font-size: 13.5px; }
 .note { margin-top: 4px; color: var(--doux); font-size: 14px; }
 .recherche { margin-top: 10px; font-size: 13px; }
 .suite { margin-top: 10px; }
-.carte { position: relative; height: clamp(560px, calc(100vh - 235px), 920px); overflow: hidden; border: 1px solid #ffffff14; border-radius: 20px; background: radial-gradient(circle var(--bord, 400px) at 50% 50%, transparent 56%, rgb(50 110 240 / .16) 91%, rgb(80 150 255 / .22) 94%, transparent), radial-gradient(circle at 50% 48%, #0b1a33, #05080f 74%); }
-.carte canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.carte { position: relative; height: clamp(560px, calc(100vh - 235px), 920px); overflow: hidden; border: 1px solid #ffffff14; border-radius: 20px; background: #03060d; }
+.carte canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; transition: opacity .6s; }
+.carte canvas.pret { opacity: 1; }
+.carte .fil { position: absolute; left: 0; top: 0; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--teinte); box-shadow: 0 0 8px var(--teinte); transform-origin: 0 50%; pointer-events: none; }
 .noyau { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; align-content: center; width: 92px; height: 92px; transform: translate(-50%, -50%) scale(var(--k, 1)); border: 1.5px solid #60d6e8; border-radius: 50%; background: #0b1a20e6; pointer-events: none; }
 .noyau svg { width: 36px; color: #c9f5fc; }
 .noyau strong { max-width: 78px; overflow: hidden; font-size: 12.5px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }

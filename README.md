@@ -115,7 +115,7 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 | `parefeu.rs` | le pare-feu de Windows |
 | `demo.rs` | la maison inventée |
 | `src/App.tsx`, `src/Debit.tsx`, `src/Presence.tsx` | les pages, les cadres du débit, l'historique de présence |
-| `src/Carte.tsx`, `src/points.ts`, `src/points.worker.ts` | la carte vivante ; ses points sont dessinés à part, pour ne pas figer la fenêtre |
+| `src/Carte.tsx`, `src/globe.ts`, `src/globe.worker.ts` | la carte vivante ; le globe (Terre, Bouclier ou Atmosphère) est dessiné à part par la carte graphique, pour ne pas figer la fenêtre |
 
 Pour ajouter une box, `freebox.rs` sert de modèle : lire, prévoir, bloquer, relire pour confirmer, et tout remettre en place.
 

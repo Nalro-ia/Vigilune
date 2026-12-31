@@ -27,3 +27,5 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ```
+
+`src/globes/nasa-terre-de-nuit.jpg` (la Terre de nuit du globe de l'accueil) est une réduction de l'image [Black Marble 2016](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/) de la NASA (NASA Earth Observatory). Son aperçu `src/globes/terre.jpg` en est tiré. La NASA ne soutient ni ce programme ni son auteur.

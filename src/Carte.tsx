@@ -1,13 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { laBox, nomAppareil, wifi, type Appareil, type Etat } from "./coeur";
-import { TRANCHES, type Vue } from "./points";
+import { activite } from "./Debit";
+import { ONDES, TRANCHES, type Style, type Vue } from "./globe";
 
 /** Couleurs de la carte, en rouge, vert, bleu. */
-const TEINTES = { connu: "61,214,140", a_identifier: "240,178,74", surveille: "196,150,255", bloque: "255,112,112", absent: "110,124,142", noyau: "96,214,232", reseau: "92,158,255" };
-const BLEUS = ["38,84,205", "66,128,255", "120,196,255"].map((b) => `rgb(${b})`);
-/** Ce qui reste du nerf d'un appareil parti : un bout coupé. */
-const COUPE = 0.28;
-
+const TEINTES = { connu: "61,214,140", a_identifier: "240,178,74", surveille: "196,150,255", bloque: "255,112,112", absent: "110,124,142", noyau: "96,214,232", reseau: "90,155,255" };
 export const ICONES: Record<string, ReactNode> = {
   telephone: <><rect x="7" y="2.5" width="10" height="19" rx="2" /><path d="M11 18.5h2" /></>,
   tablette: <><rect x="4.5" y="2.5" width="15" height="19" rx="2" /><path d="M11 18.5h2" /></>,
@@ -33,29 +30,13 @@ function hasard(graine: string) {
 /** L'état qui donne sa couleur à un appareil. Un blocage se voit même hors ligne. */
 export const allure = (a: Appareil, enLigne: boolean) => (a.bloque ? "bloque" : enLigne ? a.statut : "absent");
 
-/** Une étoile floue, dessinée une fois puis recopiée : bien plus léger qu'un flou à chaque image. */
-function halo(teinte: string, cote: number) {
-  const c = document.createElement("canvas"), m = cote / 2;
-  c.width = c.height = cote;
-  const x = c.getContext("2d")!;
-  const g = x.createRadialGradient(m, m, 0, m, m, m);
-  g.addColorStop(0, `rgba(${teinte},1)`);
-  g.addColorStop(0.25, `rgba(${teinte},.42)`);
-  g.addColorStop(0.6, `rgba(${teinte},.1)`);
-  g.addColorStop(1, `rgba(${teinte},0)`);
-  x.fillStyle = g;
-  x.fillRect(0, 0, cote, cote);
-  return c;
-}
-
 interface Neurone {
   a: Appareil; teinte: string; enLigne: boolean; cable: boolean; faible: boolean;
   /** En ligne : une place dans la sphère, en angle et en part du rayon. */
   angle: number; loin: number;
   /** Hors ligne : une place dehors, à gauche (-1) ou à droite (1), à cette hauteur de 0 à 1. */
   cote: number; hauteur: number; colonne: number;
-  x: number; y: number; phase: number; courbe: number; vitesse: number;
-  branches: { t: number; cote: number; long: number }[];
+  x: number; y: number; phase: number; courbe: number;
   vie: Vie;
 }
 
@@ -69,8 +50,13 @@ interface Vie {
   presence: number; couleur: number[]; eclat: number;
   /** 1 d'habitude ; presque 0 pendant que d'autres appareils brillent. */
   voile: number;
+  /** 1 quand il est survolé ou choisi. */
+  clair: number;
+  /** Secondes pendant lesquelles une alerte toute neuve le fait battre en rouge. */
+  alerte: number;
 }
-const rvb = (teinte: string) => teinte.split(",").map(Number);
+const rvb = (teinte: string) => teinte.split(",").map((v) => +v / 255);
+const [CYAN, BLEU, ROUGE] = [TEINTES.noyau, TEINTES.reseau, TEINTES.bloque].map(rvb);
 
 /** Dans la sphère : le Wi-Fi sur le grand cercle, les câbles près du noyau. Dehors : ceux qui sont partis. */
 function placer(etat: Etat, enLigne: (a: Appareil) => boolean, avant: Map<string, Neurone>): Neurone[] {
@@ -85,19 +71,18 @@ function placer(etat: Etat, enLigne: (a: Appareil) => boolean, avant: Map<string
     const n: Neurone = {
       a, angle: 0, loin: 0, cote: 0, hauteur: 0, colonne: 0, ...place, cable, enLigne: present, teinte: TEINTES[allure(a, present)],
       faible: present && !cable && a.mesure > 0 && wifi(a).note === "faible",
-      phase: r() * 6.28, courbe: (r() - 0.5) * 0.5, vitesse: cable ? 0.5 : 0.14 + Math.min(a.debit, 1000) / 3600,
-      branches: Array.from({ length: 9 }, (_, i) => ({ t: 0.2 + (i / 9) * 0.68 + r() * 0.06, cote: r() < 0.5 ? -1 : 1, long: 18 + r() * 30 })),
+      phase: r() * 6.28, courbe: (r() - 0.5) * 0.5,
       x: NaN, y: NaN,
       // À l'ouverture, tout est là en moins d'une seconde, les nouveaux en dernier. Ensuite, un arrivant prend son temps.
       vie: {
         attente: ouverture ? Math.min(0.3, rang++ * 0.02) + (a.nouveau ? 0.5 : 0) : 0.4, pousse: 0, duree: ouverture ? (a.nouveau ? 1.2 : 0.6) : 2.8, ouverture,
-        touche: false, presence: present ? 1 : 0, couleur: rvb(TEINTES[allure(a, present)]), eclat: 0, voile: 1,
+        touche: false, presence: present ? 1 : 0, couleur: rvb(TEINTES[allure(a, present)]), eclat: 0, voile: 1, clair: 0, alerte: 0,
       },
     };
     const v = avant.get(a.mac);
     if (v) {
       [n.x, n.y, n.vie] = [v.x, v.y, v.vie];
-      if (present && !v.enLigne) Object.assign(n.vie, { attente: 0, pousse: Math.min(COUPE, v.vie.pousse), duree: 2.8, touche: false });
+      if (present && !v.enLigne) Object.assign(n.vie, { attente: 0, duree: 2.8, touche: false });
       else if (present && n.teinte !== v.teinte) n.vie.eclat = 1;
     }
     return n;
@@ -127,10 +112,10 @@ function placer(etat: Etat, enLigne: (a: Appareil) => boolean, avant: Map<string
   ];
 }
 
-export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres, fiche }: { fiche: ReactNode; montres: Set<string>; etat: Etat; alertes: Set<string>; anime: boolean; enLigne: (a: Appareil) => boolean; choisi: string; choisir: (mac: string) => void }) {
+export function Carte({ style, etat, enLigne, choisi, choisir, anime, alertes, montres, fiche }: { style: Style; fiche: ReactNode; montres: Set<string>; etat: Etat; alertes: Set<string>; anime: boolean; enLigne: (a: Appareil) => boolean; choisi: string; choisir: (mac: string) => void }) {
   const cadre = useRef<HTMLDivElement>(null);
   const toile = useRef<HTMLCanvasElement>(null);
-  const fond = useRef<HTMLCanvasElement>(null);
+  const trait = useRef<HTMLSpanElement>(null);
   const boutons = useRef(new Map<string, HTMLButtonElement>());
   const neurones = useRef<Neurone[]>([]);
   const vise = useRef("");
@@ -144,48 +129,44 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
   brillent.current = montres;
   const cherche = useRef(false);
   cherche.current = etat.scan_en_cours;
+  // Une alerte qui arrive pendant que la carte est ouverte fait battre son appareil ; celles déjà connues ont leur « ! ».
+  const connues = useRef(alertes);
+  for (const mac of alertes) if (!connues.current.has(mac)) { const n = neurones.current.find((n) => n.a.mac === mac); if (n) n.vie.alerte = 13; }
+  connues.current = alertes;
   const box = laBox(etat);
 
   useEffect(() => {
-    const c = toile.current!, x = c.getContext("2d")!;
-    const calme = !anime;
-    // Deux tailles : la petite pour les étincelles, la grande pour les larges lueurs, qui resteraient grossières.
-    // Chacune est faite à son premier usage : les faire toutes d'avance retardait l'ouverture.
-    const halos = new Map<string, HTMLCanvasElement>();
-    const points = new Worker(new URL("./points.worker.ts", import.meta.url), { type: "module" });
-    const surfacePoints = fond.current!.transferControlToOffscreen();
-    points.postMessage({ toile: surfacePoints }, [surfacePoints]);
-    const couleurs = new Float32Array(TRANCHES * 3);
-    let l = 0, h = 0, R = 0, k = 1, dpr = 1, image = 0, dernier = 0, avant = 0, radar = 0;
-    let ondes: { debut: number; teinte: string; force: number }[] = [];
+    const calme = !anime, surface = toile.current!;
+    const globe = new Worker(new URL("./globe.worker.ts", import.meta.url), { type: "module" });
+    globe.onmessage = () => surface.classList.add("pret");
+    const horsFenetre = surface.transferControlToOffscreen();
+    globe.postMessage({ toile: horsFenetre, style }, [horsFenetre]);
+    const couleurs = new Float32Array(TRANCHES * 3), debut = performance.now();
+    let l = 0, h = 0, R = 0, k = 1, dpr = 1, image = 0, dernier = 0, avant = 0;
+    let vif = activite(), flux = 0, balai = -1, battement = 0, passage = 2;
+    let filante: { t: number; a: number; sens: number; fini: boolean } | null = null;
+    /** Une onde naît en un point de la surface et glisse dessus. */
+    let ondes: { t: number; lieu: number[]; teinte: number[]; force: number }[] = [];
+    const onde = (t: number, teinte: number[], force: number, x = 0, y = 0) => {
+      if (calme) return;
+      const r = Math.max(1, Math.hypot(x, y) / 0.92);
+      ondes.push({ t, lieu: [x / r, y / r, Math.sqrt(1 - (x * x + y * y) / (r * r))], teinte: [...teinte], force });
+    };
     const souris = { x: 0, y: 0, dx: 0, dy: 0 };
     const bouger = (e: PointerEvent) => {
       const r = cadre.current!.getBoundingClientRect();
       [souris.x, souris.y] = [(e.clientX - r.left) / r.width - 0.5, (e.clientY - r.top) / r.height - 0.5];
     };
-    // Le réseau autour de la box : des synapses reliées à leurs voisines, sur la même sphère.
-    const synapses = Array.from({ length: 230 }, (_, i) => {
-      const y = 1 - (2 * (i + 0.5)) / 230, r = Math.sqrt(1 - y * y), a = i * 2.399963 + Math.random() * 0.25;
-      return { x: Math.cos(a) * r, y, z: Math.sin(a) * r, voisines: [] as number[], eclat: 0, px: 0, py: 0, pz: 0 };
-    });
-    synapses.forEach((s, i) => {
-      s.voisines = synapses.map((v, j) => [Math.hypot(s.x - v.x, s.y - v.y, s.z - v.z), j]).filter(([, j]) => j !== i).sort((a, b) => a[0] - b[0]).slice(0, 4).map(([, j]) => j);
-    });
-    const messagers = Array.from({ length: 16 }, () => ({ de: 0, vers: synapses[0].voisines[0], u: Math.random(), v: 1.6 + Math.random() * 2.2, reste: 0 }));
-    const poussieres = Array.from({ length: 110 }, () => ({ a: Math.random() * 6.2832, r: Math.random(), v: 0.05 + Math.random() * 0.09 }));
-    let filantes: { x: number; y: number; a: number; v: number; age: number; duree: number }[] = [], prochaine = 1;
-    const etoiles = Array.from({ length: 70 }, () => [Math.random(), Math.random(), Math.random()]);
     const taille = () => {
-      const r = cadre.current!.getBoundingClientRect();
+      const r = cadre.current!.getBoundingClientRect(), [l0, h0, R0] = [l, h, R];
       dpr = Math.min(devicePixelRatio, 2);
       [l, h] = [r.width, r.height];
-      [c.width, c.height] = [Math.round(l * dpr), Math.round(h * dpr)];
-      x.setTransform(dpr, 0, 0, dpr, 0, 0);
       // Une vraie sphère, avec de la place de chaque côté pour ceux qui sortent.
-      R = Math.max(120, Math.min(h / 2 - 14, l / 2 - 130));
+      R = Math.max(120, Math.min(h / 2 - 22, l / 2 - 130));
       k = Math.max(0.68, Math.min(1, R / 370));
+      // Les appareils suivent la sphère : sans cela, ils sembleraient en sortir puis y rentrer.
+      if (R0) for (const n of neurones.current) [n.x, n.y] = [l / 2 + (n.x - l0 / 2) * R / R0, h / 2 + (n.y - h0 / 2) * R / R0];
       cadre.current!.style.setProperty("--k", k.toFixed(3));
-      cadre.current!.style.setProperty("--bord", `${(R * 1.07).toFixed(1)}px`);
     };
     /** La place d'un appareil au repos. */
     const place = (n: Neurone) => {
@@ -209,88 +190,36 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
       f.style.visibility = "visible";
       if (libre) attache = [libre[0] > 0 ? gauche : gauche + fl, Math.max(haut + 16, Math.min(by, haut + fh - 16))];
     };
-    const luire = (teinte: string, px: number, py: number, r: number, force: number) => {
-      x.globalAlpha = Math.max(0, Math.min(1, force));
-      const cote = r > 32 ? 256 : 64, cle = teinte + cote;
-      let image = halos.get(cle);
-      if (!image) halos.set(cle, (image = halo(teinte, cote)));
-      x.drawImage(image, px - r, py - r, r * 2, r * 2);
-    };
-
     function dessiner(ms: number) {
       // L'heure d'une image du navigateur peut précéder celle de la première, dessinée sans l'attendre.
       ms = Math.max(ms, avant);
-      const t = calme ? 0 : ms / 1000, dt = Math.min(0.1, (ms - avant) / 1000);
+      const t = calme ? 0 : (ms - debut) / 1000, dt = Math.min(0.1, (ms - avant) / 1000);
       avant = ms;
       const cx = l / 2, cy = h / 2, liste = neurones.current;
       /** Un glissement de même allure, quel que soit le nombre d'images par seconde. */
       const glisser = (part: number) => (calme ? 1 : 1 - Math.pow(1 - part, dt * 33));
-      x.globalCompositeOperation = "source-over";
-      x.globalAlpha = 1;
-      x.clearRect(0, 0, l, h);
-      x.globalCompositeOperation = "lighter";
-
-      x.fillStyle = "#b9c8d8";
-      for (const [ex, ey, e] of etoiles) {
-        x.globalAlpha = 0.12 + 0.3 * e * (0.6 + 0.4 * Math.sin(t * (0.4 + e) + e * 40));
-        x.fillRect(ex * l, ey * h, 1 + e, 1 + e);
-      }
-
-      // Des poussières avancent vers nous : on est dans le réseau, pas devant.
-      x.fillStyle = BLEUS[2];
-      for (const p of poussieres) {
-        p.r += calme ? 0 : dt * p.v * (0.35 + p.r * 1.8);
-        if (p.r > 1) [p.r, p.a] = [0.08, Math.random() * 6.2832];
-        x.globalAlpha = Math.sin(p.r * Math.PI) * 0.55;
-        x.fillRect(cx + Math.cos(p.a) * p.r * l * 0.6, cy + Math.sin(p.a) * p.r * h * 0.65, 0.8 + p.r * 1.8, 0.8 + p.r * 1.8);
-      }
-
-      if (!calme && (prochaine -= dt) < 0) {
-        prochaine = 0.5 + Math.random() * 1.7;
-        const a = Math.random() * 6.2832;
-        filantes.push({ x: cx - Math.cos(a) * l * 0.5 + (Math.random() - 0.5) * l * 0.5, y: cy - Math.sin(a) * h * 0.5 + (Math.random() - 0.5) * h * 0.5, a, v: 380 + Math.random() * 420, age: 0, duree: 0.9 + Math.random() * 0.8 });
-      }
-      filantes = filantes.filter((f) => (f.age += dt) < f.duree);
-      for (const f of filantes) {
-        const [ux, uy] = [Math.cos(f.a), Math.sin(f.a)], force = Math.sin((f.age / f.duree) * Math.PI), traine = 150 * force;
-        const [fx, fy] = [f.x + ux * f.v * f.age, f.y + uy * f.v * f.age];
-        const g = x.createLinearGradient(fx, fy, fx - ux * traine, fy - uy * traine);
-        g.addColorStop(0, "rgba(190,225,255,.95)");
-        g.addColorStop(1, "rgba(70,130,255,0)");
-        x.strokeStyle = g;
-        x.lineWidth = 1.5;
-        x.globalAlpha = force * 0.85;
-        x.beginPath();
-        x.moveTo(fx, fy);
-        x.lineTo(fx - ux * traine, fy - uy * traine);
-        x.stroke();
-        luire(TEINTES.reseau, fx, fy, 9, force);
-      }
-
-      if (cherche.current && !calme && t - radar > 2.6) {
-        radar = t;
-        ondes.push({ debut: t, teinte: TEINTES.noyau, force: 0.45 });
-      }
-      ondes = ondes.filter((o) => t - o.debut < 2.4);
-      const fronts = ondes.map((o) => ({ ...o, r: ((t - o.debut) / 2.4) * 1.5, reste: o.force * (1 - (t - o.debut) / 2.4) }));
-      /** Lumière apportée par les ondes à cette distance du noyau. */
-      const vague = (r: number) => fronts.reduce((s, o) => s + o.reste * Math.max(0, 1 - Math.abs(r - o.r) / 0.13), 0);
+      // Plus la maison échange avec Internet, plus la lumière court ; au maximum, la box bat.
+      vif += ((calme ? 0.45 : activite()) - vif) * glisser(0.03);
+      flux += calme ? 0 : dt * (0.05 + vif * vif * 1.25);
+      if (vif > 0.9 && t > battement) { battement = t + 2.4; onde(t, CYAN, 0.24); }
+      if (!calme && balai < 0 && cherche.current) { balai = 0; onde(t, CYAN, 0.16); }
+      if (balai >= 0 && (balai += dt / 4.6) > 1.25) balai = -1;
+      ondes = ondes.filter((o) => t - o.t < 3).slice(-ONDES);
 
       for (const n of liste) {
         const { vie } = n;
-        if (calme) Object.assign(vie, { attente: 0, pousse: n.enLigne ? 1 : COUPE, touche: n.enLigne, eclat: 0 });
+        if (calme) Object.assign(vie, { attente: 0, pousse: n.enLigne ? 1 : 0, touche: n.enLigne, eclat: 0 });
         else if (vie.attente > 0) vie.attente -= dt;
         else if (!n.enLigne) {
-          // Il est parti : le nerf lâche la box et se rétracte jusqu'à lui.
-          if (vie.touche) ondes.push({ debut: t, teinte: TEINTES.reseau, force: 0.7 });
+          // Il est parti : son lien lâche la box et se rétracte jusqu'à lui.
           vie.touche = false;
-          vie.pousse = vie.pousse > COUPE ? Math.max(COUPE, vie.pousse - dt / 1.5) : Math.min(COUPE, vie.pousse + dt / 2);
+          vie.pousse = Math.max(0, vie.pousse - dt / 0.9);
         } else if (vie.pousse < 1) vie.pousse = Math.min(1, vie.pousse + dt / vie.duree);
         else if (!vie.touche) {
-          // Le nerf vient de toucher la box.
+          // Le lien vient de toucher la box.
           vie.touche = true;
-          if (n.enLigne) ondes.push({ debut: t, teinte: n.teinte, force: vie.duree > 2 ? 1.6 : 0.3 });
-          if (n.enLigne && vie.duree > 2) vie.eclat = 1;
+          if (vie.duree > 2) onde(t, rvb(n.teinte), 0.5);
+          if (vie.duree > 2) vie.eclat = 1;
         }
         const doucement = glisser(0.045);
         vie.presence += ((n.enLigne ? 1 : 0) - vie.presence) * doucement;
@@ -304,25 +233,36 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
         const vx = bx + Math.sin(t * 0.5 + n.phase) * d, vy = by + Math.cos(t * 0.43 + n.phase * 2) * d;
         // Un arrivant entre par le bord de la carte.
         if (Number.isNaN(n.x)) [n.x, n.y] = calme || vie.ouverture ? [vx, vy] : [cx + (vx - cx) * 1.5, cy + (vy - cy) * 1.5];
-        const doux = glisser(n.enLigne ? 0.05 : 0.03);
+        const doux = glisser(n.enLigne ? 0.05 : 0.03), avantR = Math.hypot(n.x - cx, n.y - cy);
         n.x += (vx - n.x) * doux;
         n.y += (vy - n.y) * doux;
+        // Il traverse la surface : la sphère réagit à cet endroit.
+        if ((avantR - R) * (Math.hypot(n.x - cx, n.y - cy) - R) < 0) onde(t, n.enLigne ? rvb(n.teinte) : BLEU, 0.55, (n.x - cx) / R, (n.y - cy) / R);
+        const fort = n.a.mac === vise.current || n.a.mac === choix.current;
+        vie.clair += ((fort ? 1 : 0) - vie.clair) * glisser(0.15);
+        if (vie.alerte > 0) {
+          const reste = vie.alerte - dt;
+          if (Math.ceil(reste / 2.6) < Math.ceil(vie.alerte / 2.6)) onde(t, ROUGE, 0.6, (n.x - cx) / R, (n.y - cy) / R);
+          vie.alerte = calme ? 0 : Math.max(0, reste);
+        }
         const b = boutons.current.get(n.a.mac);
         if (b) b.style.opacity = vie.attente > 0 && !vie.touche && !vie.ouverture ? "0" : efface ? "0.18" : "1";
         if (b) b.style.transform = `translate(${n.x.toFixed(1)}px,${n.y.toFixed(1)}px) translate(-50%,-26px) scale(${k.toFixed(3)})`;
       }
 
       poser.current();
+      // Le trait qui relie la fiche ouverte à son appareil.
+      const ouvert = attache && liste.find((n) => n.a.mac === choix.current), fil = trait.current!;
+      fil.hidden = !ouvert;
+      if (attache && ouvert) {
+        const x0 = ouvert.x + Math.sign(attache[0] - ouvert.x) * 30 * k, [dx, dy] = [attache[0] - x0, attache[1] - ouvert.y];
+        fil.style.cssText = `width:${Math.hypot(dx, dy).toFixed(1)}px;transform:translate(${x0.toFixed(1)}px,${ouvert.y.toFixed(1)}px) rotate(${Math.atan2(dy, dx).toFixed(4)}rad);--teinte:rgb(${ouvert.teinte})`;
+      }
       souris.dx += (souris.x - souris.dx) * glisser(0.05);
       souris.dy += (souris.y - souris.dy) * glisser(0.05);
-      const [co, si] = [Math.cos(t * 0.06 + souris.dx * 0.7), Math.sin(t * 0.06 + souris.dx * 0.7)];
-      const [cp, sp] = [Math.cos(souris.dy * 0.5), Math.sin(souris.dy * 0.5)];
-      /** Tourne un point de la sphère, puis le pose sur l'écran. */
-      const tourner = (p: { x: number; y: number; z: number }) => {
-        const px = p.x * co - p.z * si, z = p.x * si + p.z * co;
-        return [px, p.y * cp - z * sp, p.y * sp + z * cp];
-      };
-      // Autour des nerfs, la poussière prend la couleur de l'appareil en ligne le plus proche.
+      // La Terre tourne vers l'est et montre d'abord l'Europe.
+      const tourne = (style === "terre" ? 0.35 - t * 0.05 : t * 0.07) + souris.dx * 0.8, penche = { atmosphere: -0.42, terre: -0.52, bouclier: 0.28 }[style] + souris.dy * 0.5;
+      // Les points prennent la couleur de l'appareil en ligne le plus proche.
       for (let i = 0; i < TRANCHES; i++) {
         const a = ((i + 0.5) / TRANCHES) * 2 * Math.PI;
         let proche: Neurone | undefined, ecart = 9;
@@ -330,157 +270,42 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
           const e = n.enLigne ? Math.abs(Math.atan2(Math.sin(a - n.angle), Math.cos(a - n.angle))) : 9;
           if (e < ecart) [ecart, proche] = [e, n];
         }
-        for (let j = 0; j < 3; j++) couleurs[i * 3 + j] += ((proche ? proche.vie.couleur[j] / 255 : 0) - couleurs[i * 3 + j]) * glisser(0.08);
-      }
-      points.postMessage({ l, h, dpr, R, calme, t: t % 3600, tour: [co, si, cp, sp], tourGrains: [Math.cos(-t * 0.05), Math.sin(-t * 0.05)], couleurs, ondes: fronts } satisfies Vue);
-
-      x.lineCap = "round";
-      for (const s of synapses) {
-        const [px, py, z] = tourner(s);
-        [s.px, s.py, s.pz] = [cx + px * R, cy + py * R, z];
-        s.eclat *= 1 - glisser(0.07);
-      }
-      x.strokeStyle = BLEUS[1];
-      x.lineWidth = 0.7;
-      for (const devant of [false, true]) {
-        x.globalAlpha = devant ? 0.13 : 0.06;
-        x.beginPath();
-        synapses.forEach((s, i) => {
-          if (s.pz > 0 !== devant) return;
-          for (const j of s.voisines) if (j > i || !synapses[j].voisines.includes(i)) { x.moveTo(s.px, s.py); x.lineTo(synapses[j].px, synapses[j].py); }
-        });
-        x.stroke();
-      }
-      // Les messagers filent de synapse en synapse, et chacune s'allume à leur passage.
-      for (const m of calme ? [] : messagers) {
-        m.u += dt * m.v;
-        if (m.u >= 1) {
-          synapses[m.vers].eclat = 1;
-          const suites = synapses[m.vers].voisines.filter((j) => j !== m.de);
-          [m.de, m.vers, m.u] = [m.vers, suites[Math.floor(Math.random() * suites.length)], 0];
-          if (--m.reste < 0) {
-            m.de = Math.floor(Math.random() * synapses.length);
-            m.vers = synapses[m.de].voisines[Math.floor(Math.random() * 4)];
-            m.reste = 6 + Math.floor(Math.random() * 14);
-          }
-        }
-        const [s, v] = [synapses[m.de], synapses[m.vers]], fond = s.pz > 0 ? 1 : 0.4, q = Math.max(0, m.u - 0.55);
-        const [mx, my] = [s.px + (v.px - s.px) * m.u, s.py + (v.py - s.py) * m.u];
-        x.strokeStyle = BLEUS[2];
-        x.lineWidth = 1.5;
-        x.globalAlpha = 0.75 * fond;
-        x.beginPath();
-        x.moveTo(s.px + (v.px - s.px) * q, s.py + (v.py - s.py) * q);
-        x.lineTo(mx, my);
-        x.stroke();
-        luire(TEINTES.reseau, mx, my, 7, 0.95 * fond);
-      }
-      for (const s of synapses) luire(TEINTES.reseau, s.px, s.py, 4 + s.eclat * 9, (s.pz > 0 ? 0.55 : 0.22) + s.eclat * 0.45);
-
-      for (const n of liste) {
-        const { vie } = n;
-        if (vie.attente > 0 && !vie.touche) continue;
-        // Il pousse lentement au départ, puis se précipite vers la box.
-        const bout = 1 - vie.pousse * vie.pousse * (3 - 2 * vie.pousse);
-        const fort = n.a.mac === vise.current || n.a.mac === choix.current;
-        const [dx, dy] = [n.x - cx, n.y - cy], long = Math.hypot(dx, dy) || 1, [nx, ny] = [-dy / long, dx / long];
-        const onde = Math.sin(t * 0.7 + n.phase) * (calme ? 0 : 7), pli = n.courbe * long * 0.5;
-        const [ax, ay] = [cx + dx * 0.35 + nx * (pli + onde), cy + dy * 0.35 + ny * (pli + onde)];
-        const [bx, by] = [cx + dx * 0.7 - nx * (pli * 0.6 - onde), cy + dy * 0.7 - ny * (pli * 0.6 - onde)];
-        const sur = (u: number) => {
-          const v = 1 - u, [k0, k1, k2, k3] = [v * v * v, 3 * v * v * u, 3 * v * u * u, u * u * u];
-          return [k0 * cx + k1 * ax + k2 * bx + k3 * n.x, k0 * cy + k1 * ay + k2 * by + k3 * n.y];
-        };
-        x.strokeStyle = `rgb(${vie.couleur.map(Math.round)})`;
-        x.beginPath();
-        x.moveTo(n.x, n.y);
-        for (let i = 1; i <= 26; i++) {
-          const [px, py] = sur(1 - ((1 - bout) * i) / 26);
-          x.lineTo(px, py);
-        }
-        const force = (0.16 + ((n.faible ? 0.3 : 0.5) - 0.16) * vie.presence + vie.eclat * 0.4) * vie.voile;
-        x.globalAlpha = fort ? 0.3 : force * 0.22;
-        x.lineWidth = fort ? 11 : n.cable ? 8 : 6;
-        x.stroke();
-        x.globalAlpha = fort ? 1 : force;
-        x.lineWidth = n.cable ? 2.4 : n.faible || !n.enLigne ? 0.8 : 1.4;
-        x.stroke();
-
-        // Les petites ramifications qui donnent l'allure d'un nerf.
-        x.lineWidth = 0.8;
-        x.globalAlpha = force * 0.7;
-        x.beginPath();
-        for (const b of n.branches) {
-          if (b.t < bout) continue;
-          const [sx, sy] = sur(b.t), a = Math.atan2(dy, dx) + b.cote * (0.7 + 0.12 * Math.sin(t + b.t * 20)), q = a + b.cote * 0.5;
-          const [mx, my] = [sx + Math.cos(a) * b.long * 0.6, sy + Math.sin(a) * b.long * 0.6];
-          x.moveTo(sx, sy);
-          x.quadraticCurveTo(mx, my, mx + Math.cos(q) * b.long * 0.6, my + Math.sin(q) * b.long * 0.6);
-          x.moveTo(mx, my);
-          x.lineTo(mx + Math.cos(a - b.cote * 0.4) * b.long * 0.4, my + Math.sin(a - b.cote * 0.4) * b.long * 0.4);
-        }
-        x.stroke();
-
-        if (vie.pousse < 1 && n.enLigne) {
-          // La pointe du nerf qui cherche la box, avec ses étincelles.
-          const [px, py] = sur(bout);
-          luire(n.teinte, px, py, 26 + 5 * Math.sin(t * 18), 0.95);
-          luire(TEINTES.noyau, px, py, 11, 1);
-          for (let i = 0; i < 7; i++) {
-            const a = i * 0.9 + t * 5 + n.phase, d = 9 + 11 * Math.abs(Math.sin(t * 7 + i * 2));
-            luire(n.teinte, px + Math.cos(a) * d, py + Math.sin(a) * d, 4, 0.8);
-          }
-        } else if (vie.presence > 0.05) {
-          for (let i = 0; i < 3; i++) {
-            const u = (t * n.vitesse + i / 3 + n.phase) % 1, sens = i === 1 ? 1 - u : u, eclat = Math.sin(u * Math.PI);
-            for (let q = 0; q < 5; q++) {
-              const v = sens + (i === 1 ? 1 : -1) * q * 0.014;
-              if (v > bout && v < 1) { const [px, py] = sur(v); luire(n.teinte, px, py, (n.faible ? 5 : 8) - q, eclat * vie.presence * vie.voile * (0.95 - q * 0.18)); }
-            }
-          }
-        }
-        const recu = vague(Math.hypot(dx, dy) / R);
-        luire(n.teinte, n.x, n.y, (fort ? 66 : 48) * k + vie.eclat * 60 + recu * 14, (0.14 + 0.28 * vie.presence + (fort ? 0.25 : 0) + vie.presence * 0.08 * Math.sin(t * 2 + n.phase) + vie.eclat * 0.6 + recu * 0.3) * vie.voile);
+        for (let j = 0; j < 3; j++) couleurs[i * 3 + j] += ((proche ? proche.vie.couleur[j] : 0) - couleurs[i * 3 + j]) * glisser(0.08);
       }
 
-      const ouvert = attache && liste.find((n) => n.a.mac === choix.current);
-      if (attache && ouvert) {
-        x.strokeStyle = `rgb(${ouvert.teinte})`;
-        for (const [large, force] of [[6, 0.18], [1.5, 0.9]]) {
-          x.lineWidth = large;
-          x.globalAlpha = force;
-          x.beginPath();
-          x.moveTo(ouvert.x + Math.sign(attache[0] - ouvert.x) * 30 * k, ouvert.y);
-          x.lineTo(...attache);
-          x.stroke();
+      // Une étoile filante de temps en temps ; sur le bouclier, elle vient s'éteindre. Toujours bleue : un simple décor, jamais une alerte.
+      let eclat = 0, trace = [0, 0, 0, 0];
+      if (!calme && style !== "terre") {
+        if (t > passage) { filante = { t, a: Math.random() * 6.2832, sens: Math.random() < 0.5 ? 1 : -1, fini: false }; passage = t + 5 + Math.random() * 5; }
+        if (filante) {
+          const { a, sens } = filante, age = (t - filante.t) / 1.1, [nx, ny] = [Math.cos(a), Math.sin(a)], u = Math.min(1, age), choc = style === "bouclier";
+          const sur = (u: number) => { const [p, q] = choc ? [0.96 + 0.75 * (1 - u), 0.55 * (1 - u) * sens] : [1.07, (1.5 * u - 0.8) * sens]; return [nx * p - ny * q, ny * p + nx * q]; };
+          trace = [...sur(u), ...sur(Math.max(0, u - 0.32))];
+          eclat = 0.85 * Math.max(0, age < 1 ? Math.sin(Math.min(1, age * 1.4) * 1.57) * (choc ? 1 : 1 - age * age) : 1 - (age - 1) * 3);
+          if (age >= 1 && !filante.fini) { filante.fini = true; if (choc) onde(t, [0.35, 0.75, 1], 0.45, nx, ny); }
         }
       }
 
-      for (const o of fronts) {
-        // Une onde de lumière : un cœur fin dans une lueur large, sans bord dur.
-        x.strokeStyle = `rgb(${o.teinte})`;
-        x.beginPath();
-        x.arc(cx, cy, o.r * R, 0, 6.2832);
-        for (const [large, part] of [[34, 0.035], [22, 0.05], [12, 0.08], [5, 0.13], [1.4, 0.3]]) {
-          x.lineWidth = large * (0.6 + o.r * 0.5);
-          x.globalAlpha = Math.min(1, o.reste) * part;
-          x.stroke();
-        }
-        if (o.force > 1) luire(o.teinte, cx, cy, 230, o.reste * 0.7 * (1 - o.r / 1.5));
+      const liens: number[] = [], lueurs: number[] = [];
+      for (const { x, y, courbe, phase, cable, faible, vie } of liste) {
+        const [px, py] = [x - cx, y - cy];
+        if (vie.pousse > 0.01) liens.push(px, py, courbe, phase, vie.pousse, (cable ? 1.45 : faible ? 0.6 : 1) * (0.8 + 0.2 * k) * (0.72 + 0.62 * vif) * (1 + 0.2 * vie.clair),
+          (0.3 + vif * 0.95) * (1 + vie.clair * 0.9 + vie.eclat * 0.6) * (faible ? 0.65 : 1) * (0.35 + 0.65 * vie.presence) * vie.voile, ...vie.couleur);
+        lueurs.push(px, py, (78 + vie.clair * 25 + vie.eclat * 30) * k, (0.17 + 0.25 * vie.presence + vie.clair * 0.4 + vie.eclat * 0.5 + 0.05 * vie.presence * Math.sin(t * 2 + phase)) * vie.voile, -1, ...vie.couleur);
+        if (vie.alerte > 0) lueurs.push(px, py, 105 * k, 0.9, 0.3 + 0.7 * ((13 - vie.alerte) / 1.3 % 1), ...ROUGE);
       }
-
-      const bat = calme ? 0.5 : 0.5 + 0.5 * Math.sin(t * 1.6);
-      luire(TEINTES.noyau, cx, cy, 150 + bat * 14, 0.34 + bat * 0.1);
-      luire(TEINTES.noyau, cx, cy, 80, 0.4);
-      x.strokeStyle = `rgb(${TEINTES.noyau})`;
-      x.lineWidth = 1.2;
-      for (let i = 0; i < 2; i++) {
-        const u = calme ? 0.3 : (t * 0.22 + i / 2) % 1;
-        x.globalAlpha = (1 - u) * 0.35;
-        x.beginPath();
-        x.arc(cx, cy, 46 + u * 80, 0, 6.2832);
-        x.stroke();
-      }
+      lueurs.push(0, 0, (95 + vif * 135) * k * (1 + 0.05 * Math.sin(t * (1.5 + vif * 2))), 0.28 + vif * 0.42, -1, ...CYAN);
+      const lieux = new Float32Array(ONDES * 4), teintes = new Float32Array(ONDES * 4);
+      ondes.slice(-ONDES).forEach((o, i) => {
+        const age = t - o.t;
+        lieux.set([...o.lieu, age * 1.25], i * 4);
+        teintes.set([...o.teinte, o.force * Math.max(0, 1 - age / 3) * Math.min(1, age * 6)], i * 4);
+      });
+      globe.postMessage({
+        l, h, dpr, R, t: t % 7200, vif, flux: flux % 1000, couleurs, ondes: lieux, teintes, filante: trace, eclat, liens: new Float32Array(liens), lueurs: new Float32Array(lueurs),
+        tour: [Math.cos(tourne), Math.sin(tourne), Math.cos(penche), Math.sin(penche)],
+        balai: [-Math.PI + balai * 2 * Math.PI, balai < 0 ? 0 : 0.8 * Math.min(1, balai * 4) * Math.min(1, (1.25 - balai) * 3)],
+      } satisfies Vue);
     }
 
     const boucle = (ms: number) => {
@@ -500,16 +325,16 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
     // La première image tout de suite : les appareils apparaissent avec la page.
     dessiner(performance.now());
     image = requestAnimationFrame(boucle);
-    const surface = cadre.current!;
-    if (!calme) surface.addEventListener("pointermove", bouger);
+    const zone = cadre.current!;
+    if (!calme) zone.addEventListener("pointermove", bouger);
     return () => {
-      surface.removeEventListener("pointermove", bouger);
+      zone.removeEventListener("pointermove", bouger);
       cancelAnimationFrame(image);
       mesure.disconnect();
       regard.disconnect();
-      points.terminate();
+      globe.terminate();
     };
-  }, [anime]);
+  }, [anime, style]);
   // Avant même la prochaine image : la fiche n'apparaît jamais au mauvais endroit.
   useLayoutEffect(() => poser.current(), [choisi]);
 
@@ -519,8 +344,8 @@ export function Carte({ etat, enLigne, choisi, choisir, anime, alertes, montres,
       boutons.current.get(choisi)?.focus();
       choisir("");
     }}>
-      <canvas key={String(anime)} ref={fond} aria-hidden="true" />
-      <canvas ref={toile} aria-hidden="true" />
+      <canvas key={`${style} ${anime}`} ref={toile} aria-hidden="true" />
+      <span className="fil" ref={trait} hidden />
       <div className="noyau">
         <svg viewBox="0 0 24 24" aria-hidden="true">{ICONES.box}</svg>
         <strong>{box ? nomAppareil(box) : "Box"}</strong>

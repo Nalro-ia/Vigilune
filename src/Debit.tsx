@@ -7,6 +7,13 @@ function enClair(bits: number): [string, string] {
   const [n, unite] = bits >= 1e9 ? [bits / 1e9, "Gb/s"] : bits >= 1e6 ? [bits / 1e6, "Mb/s"] : [bits / 1e3, "kb/s"];
   return [n.toLocaleString("fr-FR", { maximumFractionDigits: n >= 100 || unite === "kb/s" ? 0 : 1 }), unite];
 }
+/** Ce qui passe en ce moment, en bits par seconde, pour animer le globe de l'accueil. */
+let actuel = 0;
+/** L'activité de la maison, de 0,08 (la nuit) à 1 (un gros téléchargement). L'œil juge en ordres de grandeur, pas en Mb/s. */
+export function activite() {
+  const ordre = Math.log10(Math.max(actuel, 1)), part = (de: number, a: number) => Math.max(0, Math.min(1, (ordre - de) / (a - de)));
+  return 0.08 + 0.37 * part(4.7, 6.9) + 0.55 * part(6.9, 8.5);
+}
 const court = (bits: number) => enClair(bits).join(" ");
 
 function Panneau({ nom, rythme, aide, points, places, barres, ligne }: {
@@ -52,7 +59,12 @@ export function Debits() {
   const [d, setD] = useState<Debit | null>(null);
   useEffect(() => {
     let fini = false;
-    const lire = () => document.hidden || lireDebit().then((v) => fini || setD(v), () => {});
+    const lire = () => document.hidden || lireDebit().then((v) => {
+      if (fini) return;
+      const maison = v.maison.at(-1), pc = v.pc.at(-1);
+      actuel = Math.max(maison ? maison.recu + maison.envoye : 0, pc ? pc[0] + pc[1] : 0);
+      setD(v);
+    }, () => {});
     lire();
     const horloge = setInterval(lire, 1000);
     document.addEventListener("visibilitychange", lire);
