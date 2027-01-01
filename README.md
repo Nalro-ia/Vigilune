@@ -6,7 +6,7 @@
 
 *A home network guardian for Windows (French interface): device map, program monitoring, plain-language alerts.*
 
-![Les appareils de la maison autour de la box](docs/carte.png)
+![Les appareils de la maison autour de la box, sur la Terre de jour](docs/carte.png)
 
 *Toutes les images viennent du mode démonstration : les noms, adresses et appareils sont inventés.*
 
@@ -38,7 +38,7 @@
 
 ### Se faire oublier
 
-- **Fenêtre fermée, la veille continue** près de l'horloge. Elle peut démarrer avec Windows.
+- **Fenêtre fermée, la veille continue** près de l'horloge. Elle peut démarrer avec Windows. Réduite dans la barre des tâches, la fenêtre s'endort : le globe n'est plus dessiné.
 - **Légère** : fenêtre fermée, la veille prend autour de 1 % d'un cœur du processeur. La carte s'affiche en une à deux secondes ; animée, elle prend 20 à 30 % d'un cœur, moins si vous coupez l'animation (mesuré sur un PC de bureau).
 - **Réglée sur votre PC** : Vigilune reconnaît la carte graphique, chronomètre le globe et baisse sa finesse s'il ralentit. Sans carte graphique, le processeur dessine un globe plus léger ; sans aucune 3D, un schéma simple le remplace. Le réglage trouvé se lit dans **Paramètres → Globe de l'accueil**.
 
@@ -56,13 +56,14 @@ Ces cas sont **simulés** sur un PC de bureau rapide (Core i7-6700K), avec le gl
 Dans ces trois cas, tous les clics essayés ont ouvert la fiche de l'appareil.
 
 </details>
+
 - **Mises à jour proposées** : au démarrage, puis une fois par jour. Rien ne s'installe sans votre clic, et un installeur qui n'est pas signé avec la clé du projet est refusé.
 
 ## En images
 
 | | |
 |---|---|
-| **Accueil** : ce qui demande votre avis, puis la carte<br>![Accueil](docs/accueil.png) | **Fiche d'un appareil** : adresse, sécurité, présence<br>![Fiche d'un appareil](docs/fiche.png) |
+| **Accueil** : ce qui demande votre avis, puis la carte, ici la nuit<br>![Accueil](docs/accueil.png) | **Fiche d'un appareil** : adresse, sécurité, présence<br>![Fiche d'un appareil](docs/fiche.png) |
 | **Que faire ?** : les étapes, dans l'ordre<br>![Que faire, pas à pas](docs/conseil.png) | **Appareils** : tout ce qui est branché à la maison<br>![Appareils](docs/appareils.png) |
 | **Programmes** : ce que ce PC ouvre ou contacte<br>![Programmes](docs/programmes.png) | **Protection** : ce qui est coupé, ce qui est surveillé<br>![Protection](docs/protection.png) |
 | **Ma box** : la porte d'entrée de la maison<br>![Ma box](docs/box.png) | **Journal** : ce qui a changé, jour par jour<br>![Journal](docs/journal.png) |
