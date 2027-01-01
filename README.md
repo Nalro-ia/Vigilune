@@ -16,7 +16,7 @@
 
 ### Voir sa maison
 
-- **Carte vivante** : chaque appareil relié à la box, en ligne ou non, et une alerte à chaque nouvel arrivant.
+- **Carte vivante** : chaque appareil relié à la box, en ligne ou non, et une alerte à chaque nouvel arrivant. Dans une maison très équipée, les noms qui n'ont pas la place se cachent et se lisent au passage de la souris ; ceux des appareils inconnus, en alerte, surveillés ou bloqués restent affichés.
 - **Trois globes au choix** : la Terre de nuit, un Bouclier ou une Atmosphère. La lumière court plus vite quand la maison échange davantage avec Internet. Le bouton **Animation** arrête le mouvement.
 - **Débit en direct** : ce qui passe par ce PC, chaque seconde, et par toute la maison quand la box le dit. Vigilune lit des compteurs : ce n'est pas un test de vitesse, rien n'est téléchargé.
 - **Présence sur 7 jours** : dans la fiche de chaque appareil, les heures où il était là. Un inconnu présent toutes les nuits se voit d'un coup d'œil.
