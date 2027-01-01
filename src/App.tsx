@@ -1295,7 +1295,7 @@ function LigneOuverture({ o, etat }: { o: Ouverture; etat: Etat }) {
 }
 
 const GLOBES: [Style, string, string, string][] = [
-  ["terre", "Terre", "La vraie Terre, la nuit, avec ses villes allumées et la Lune.", imageTerre],
+  ["terre", "Terre", "La vraie Terre et la Lune : de jour, puis de nuit avec ses villes allumées, à l'heure de votre PC.", imageTerre],
   ["bouclier", "Bouclier", "Un champ de force, et trois sentinelles qui en font le tour.", imageBouclier],
   ["atmosphere", "Atmosphère", "Une planète d'énergie, ses aurores et son lever d'étoile.", imageAtmosphere],
 ];
@@ -1316,8 +1316,8 @@ function ChoixGlobe() {
       </div>
       {reglage && <p>{reglage.moteur === "carte" ? <>Réglé tout seul pour ce PC : <b>{reglage.carte || "carte graphique"}</b>, finesse <b>{FINESSES[reglage.palier]}</b>. Si le globe ralentit, Vigilune l'allège d'elle-même.</>
         : reglage.moteur === "processeur" ? "Réglé tout seul pour ce PC : sans carte graphique utilisable, le processeur dessine un globe plus léger et moins animé."
-        : "Ce PC ne peut pas afficher le globe en 3D : les appareils restent visibles sur un fond uni."}</p>}
-      <p><small>Terre de nuit : photo de la NASA (Earth Observatory).</small></p>
+        : "Ce PC ne peut pas afficher le globe en 3D : un schéma simple, avec les mêmes appareils et les mêmes liens, le remplace."}</p>}
+      <p><small>Terre : photo de nuit de la NASA (Earth Observatory). Ses couleurs de jour sont recréées par Vigilune.</small></p>
     </Bloc>
   );
 }

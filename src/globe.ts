@@ -14,6 +14,28 @@ export const PAR_LIEN = 10, PAR_LUEUR = 8;
 export interface Reglage { carte: string; moteur: "carte" | "processeur" | "aucun"; palier: number }
 /** Le dernier réglage trouvé, pour « Paramètres ». */
 export const reglageTrouve = (): Reglage | null => { try { return JSON.parse(localStorage.getItem("affichage") ?? "null"); } catch { return null; } };
+/* Là où vit le fuseau horaire du PC : latitude et longitude de sa ville. Rien n'est demandé à Internet. */
+const VILLES: Record<string, [number, number]> = {
+  "Europe/Paris": [48.9, 2.3], "Europe/Brussels": [50.8, 4.4], "Europe/Luxembourg": [49.6, 6.1], "Europe/Zurich": [47.4, 8.5], "Europe/Monaco": [43.7, 7.4], "Europe/London": [51.5, -0.1], "Europe/Madrid": [40.4, -3.7], "Europe/Lisbon": [38.7, -9.1], "Europe/Berlin": [52.5, 13.4], "Europe/Rome": [41.9, 12.5],
+  "America/Toronto": [45.5, -73.6], "America/Montreal": [45.5, -73.6], "America/Halifax": [44.6, -63.6], "America/Martinique": [14.6, -61.1], "America/Guadeloupe": [16.2, -61.5], "America/Cayenne": [4.9, -52.3], "America/Miquelon": [46.8, -56.2], "America/Port-au-Prince": [18.5, -72.3],
+  "Indian/Reunion": [-20.9, 55.5], "Indian/Mayotte": [-12.8, 45.2], "Pacific/Noumea": [-22.3, 166.5], "Pacific/Tahiti": [-17.5, -149.6], "Africa/Casablanca": [33.6, -7.6], "Africa/Algiers": [36.8, 3.1], "Africa/Tunis": [36.8, 10.2], "Africa/Dakar": [14.7, -17.4], "Africa/Abidjan": [5.3, -4.0],
+};
+/** Ailleurs, le décalage horaire donne la longitude, et l'heure d'été l'hémisphère : une estimation, à une heure près environ. */
+export function lieuDuPc(quand = new Date()): [number, number] {
+  const connu = VILLES[Intl.DateTimeFormat().resolvedOptions().timeZone];
+  if (connu) return connu;
+  const [hiver, ete] = [0, 6].map((mois) => -new Date(quand.getFullYear(), mois, 1).getTimezoneOffset() / 60);
+  return [hiver === ete ? 0 : ete > hiver ? 45 : -35, Math.min(hiver, ete) * 15];
+}
+/** 1 en plein jour, 0 la nuit, entre les deux à l'aube et au crépuscule : d'après la hauteur du Soleil à cet endroit. */
+export function clarte([latitude, longitude]: [number, number], quand = new Date()) {
+  const rad = Math.PI / 180, jour = (quand.getTime() - Date.UTC(quand.getUTCFullYear(), 0, 1)) / 864e5, b = 2 * Math.PI * (jour - 81) / 365;
+  const penche = -23.44 * Math.cos(2 * Math.PI * (jour + 10) / 365) * rad, ecart = 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b);
+  const angle = ((jour % 1) * 360 - 180 + longitude + ecart / 4) * rad;
+  const hauteur = Math.asin(Math.sin(latitude * rad) * Math.sin(penche) + Math.cos(latitude * rad) * Math.cos(penche) * Math.cos(angle)) / rad;
+  const u = Math.max(0, Math.min(1, (hauteur + 6) / 10));
+  return u * u * (3 - 2 * u);
+}
 /** Nombre de pixels au plus, du plus fin au plus léger. */
 const PALIERS = [2.4e6, 1e6, 4.5e5, 2.5e5];
 
@@ -28,6 +50,8 @@ export interface Vue {
   balai: number[];
   /** Activité de la maison, de 0 à 1, et chemin parcouru par la lumière. */
   vif: number; flux: number;
+  /** Sur la Terre : 1 en plein jour, 0 la nuit. */
+  clarte: number;
   couleurs: Float32Array; ondes: Float32Array; teintes: Float32Array;
   filante: number[]; eclat: number;
   liens: Float32Array; lueurs: Float32Array;
@@ -66,7 +90,7 @@ const vec3 SOLEIL = vec3(-0.66, -0.56, -0.50);
 const PROGRAMMES: Record<string, [string, string]> = {
   /* Le ciel, l'atmosphère et l'ombre de la sphère : un seul rectangle. */
   fond: [`attribute vec2 a; varying vec2 v; uniform vec2 ecran; uniform float rayon; void main() { v = a * ecran * 0.5 / rayon; v.y = -v.y; gl_Position = vec4(a, 0.0, 1.0); }`,
-    SPHERE + BRUIT + `varying vec2 v; uniform sampler2D monde; uniform vec4 filante; uniform float eclat;
+    SPHERE + BRUIT + `varying vec2 v; uniform sampler2D monde; uniform vec4 filante; uniform float eclat, clarte;
 /* Deux calculs de la longitude, pour ne jamais voir la couture de la carte. */
 vec3 lire(vec3 q, float flou) { float y = 0.5 + asin(clamp(q.y, -1.0, 1.0))/3.14159265;
   vec3 a = texture2D(monde, vec2(atan(q.x, q.z)/6.2831853 + 0.5, y), flou).rgb, b = texture2D(monde, vec2(atan(-q.x, -q.z)/6.2831853, y), flou).rgb; return q.z > 0.0 ? a : b; }
@@ -99,6 +123,19 @@ void main() {
       c += vec3(1.0, 0.74, 0.40) * min(1.8, villes(carte)*4.8) * nuit * vie * (0.86 + 0.14*sin(temps*2.2 + alea(floor(q*60.0))*40.0));
       c += vec3(1.0, 0.50, 0.17) * min(0.90, villes(flou)*5.0) * nuit * vie;
       c += vec3(0.06, 0.20, 0.55) * pow(1.0 - z, 3.0) * (0.26 + 1.3*jour) + vec3(0.40, 0.68, 1.00) * pow(1.0 - z, 7.0) * (0.10 + 1.6*jour);
+      if (clarte > 0.0) {
+        // Le jour : la même photo, où le clair, le chaud et le froid du sol disent désert, forêt ou glace.
+        vec3 teint = lire(q, 1.2); float ville = villes(teint), aride = smoothstep(0.09, 0.24, teint.b)*(1.0 - smoothstep(0.02, 0.10, ville)), glace = smoothstep(0.000, 0.030, teint.g - teint.r)*smoothstep(0.17, 0.27, teint.b);
+        vec3 terre = mix(vec3(0.075, 0.165, 0.060), vec3(0.430, 0.330, 0.185), aride); terre = mix(terre, vec3(0.62, 0.70, 0.78), glace);
+        terre *= 0.80 + 0.40*bruit(q*26.0);
+        vec3 mer = mix(vec3(0.010, 0.060, 0.170), vec3(0.016, 0.115, 0.240), smoothstep(0.03, 0.10, lire(q, 4.0).b));
+        vec3 soleil = normalize(vec3(-0.52, -0.50, 0.69)); float eclaire = smoothstep(-0.25, 0.95, dot(p, soleil));
+        vec3 d = mix(mer, terre, smoothstep(0.075, 0.105, max(carte.b, ville*2.0))) * (0.10 + 1.15*eclaire);
+        d += vec3(0.55, 0.62, 0.66) * pow(max(dot(reflect(-soleil, p), vec3(0.0, 0.0, 1.0)), 0.0), 22.0) * (1.0 - sol) * 0.35;
+        d = mix(d, vec3(0.66, 0.73, 0.80)*(0.12 + 0.95*eclaire), smoothstep(0.54, 0.84, nuage)*0.62);
+        d += vec3(0.10, 0.30, 0.68) * pow(1.0 - z, 2.4) * (0.25 + 0.9*eclaire) + vec3(0.45, 0.72, 1.00) * pow(1.0 - z, 7.0) * (0.15 + 0.8*eclaire);
+        c = mix(c, d, clarte);
+      }
     }
     if (style < 0.5) {
       vec3 q = detourner(p), w = q*1.5 + vec3(0.0, temps*0.018, 0.0); w += 0.9*vec3(bruit(w*1.6), bruit(w*1.6 + 9.0), bruit(w*1.6 + 21.0));
@@ -270,6 +307,41 @@ for (let brin = 0; brin < 5; brin++) for (let i = 0; i <= 44; i++) for (const c 
 }
 const CARRE = [-1, -1, 1, -1, -1, 1, 1, 1];
 
+/** Sans aucune 3D : un cercle pour la maison et un trait par appareil en ligne, pour que la légende reste vraie. */
+function dessinerPlat(toile: OffscreenCanvas, pretADessiner: () => void) {
+  const c = toile.getContext("2d");
+  let avant = "", dernier = 0, pret = false;
+  return { dessiner(v: Vue) {
+    // Une image fixe, refaite seulement quand un appareil bouge vraiment ou change de couleur.
+    const voulu = [v.l, v.h, v.dpr, v.R, ...v.liens.map((x, i) => Math.round([1 / 8, 1 / 8, 20, 0, 20, 2, 2, 10, 10, 10][i % PAR_LIEN] * x))].join();
+    if (!c || voulu === avant || performance.now() - dernier < 250) return;
+    [avant, dernier] = [voulu, performance.now()];
+    const dpr = Math.min(v.dpr, Math.sqrt(1.4e6 / Math.max(1, v.l * v.h)));
+    [toile.width, toile.height] = [Math.round(v.l * dpr), Math.round(v.h * dpr)];
+    c.fillStyle = "#03060d";
+    c.fillRect(0, 0, toile.width, toile.height);
+    c.setTransform(dpr, 0, 0, dpr, toile.width / 2, toile.height / 2);
+    const fond = c.createRadialGradient(0, 0, 0, 0, 0, v.R);
+    fond.addColorStop(0, "#0d2138"); fond.addColorStop(1, "#060d1a");
+    c.beginPath(); c.arc(0, 0, v.R, 0, 2 * Math.PI);
+    c.fillStyle = fond; c.fill();
+    c.strokeStyle = "#3f78d8"; c.lineWidth = 1.5; c.stroke();
+    c.lineCap = "round";
+    for (let i = 0; i < v.liens.length; i += PAR_LIEN) {
+      const [x, y, courbe, , pousse, largeur, force, r, vert, b] = v.liens.subarray(i, i + PAR_LIEN);
+      // Le lien part de l'appareil et pousse vers la box, comme sur le globe.
+      const [mx, my] = [x / 2 - y * courbe * 0.3, y / 2 + x * courbe * 0.3], de = 1 - pousse;
+      c.beginPath();
+      for (let k = 0; k <= 20; k++) { const u = de + (1 - de) * k / 20, a = 2 * u * (1 - u); c.lineTo(a * mx + u * u * x, a * my + u * u * y); }
+      c.strokeStyle = `rgba(${[r, vert, b].map((n) => Math.round(n * 255))},${Math.min(0.9, 0.35 + force * 0.5)})`;
+      c.lineWidth = 2.6 * largeur * largeur;
+      c.stroke();
+    }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    if (!pret) { pret = true; pretADessiner(); }
+  } };
+}
+
 /** Prépare le globe et renvoie de quoi le dessiner. Sans carte graphique, les appareils restent là, sur un fond uni. */
 export function preparerGlobe(toile: OffscreenCanvas, style: Style, pretADessiner: () => void, regler: (r: Reglage) => void) {
   const options = { antialias: false, depth: false, alpha: false, powerPreference: "low-power" } as const;
@@ -277,7 +349,7 @@ export function preparerGlobe(toile: OffscreenCanvas, style: Style, pretADessine
   const rapide = toile.getContext("webgl", { ...options, failIfMajorPerformanceCaveat: true }), g = rapide ?? toile.getContext("webgl", options);
   if (!g) {
     regler({ carte: "", moteur: "aucun", palier: PALIERS.length - 1 });
-    return { dessiner: (_: Vue) => {} };
+    return dessinerPlat(toile, pretADessiner);
   }
   // Windows peut se faire passer pour une carte graphique : son nom le trahit.
   const infos = g.getExtension("WEBGL_debug_renderer_info"), nom = infos ? String(g.getParameter(infos.UNMASKED_RENDERER_WEBGL)) : "";
@@ -377,7 +449,7 @@ export function preparerGlobe(toile: OffscreenCanvas, style: Style, pretADessine
   return {
     dessiner(v: Vue) {
       if (!finir() || !pieces || performance.now() - dernier < pause) return;
-      const voulu = v.fige ? [v.l, v.h, v.dpr, v.R, ...v.tour, ...v.couleurs, ...v.liens, ...v.lueurs].join() : "";
+      const voulu = v.fige ? [v.clarte, v.l, v.h, v.dpr, v.R, ...v.tour, ...v.couleurs, ...v.liens, ...v.lueurs].join() : "";
       if (voulu && voulu === dessin) return;
       dessin = voulu;
       dernier = performance.now();
@@ -397,6 +469,7 @@ export function preparerGlobe(toile: OffscreenCanvas, style: Style, pretADessine
         if (u.ondes) g.uniform4fv(u.ondes, v.ondes);
         if (u.teintes) g.uniform4fv(u.teintes, v.teintes);
         if (u.couleurs) g.uniform3fv(u.couleurs, v.couleurs);
+        if (u.clarte) g.uniform1f(u.clarte, v.clarte);
         if (u.eclat) { g.uniform4fv(u.filante, v.filante); g.uniform1f(u.eclat, v.eclat); }
         g.drawArrays(mode, 0, nombre);
       };
