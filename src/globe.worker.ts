@@ -4,7 +4,7 @@ import { preparerGlobe, type Style, type Vue } from "./globe";
 let globe: ReturnType<typeof preparerGlobe>, vue: Vue, prevu = false;
 onmessage = ({ data }: MessageEvent<{ toile: OffscreenCanvas; style: Style } | Vue>) => {
   if ("toile" in data) {
-    globe = preparerGlobe(data.toile, data.style, () => postMessage("pret"));
+    globe = preparerGlobe(data.toile, data.style, () => postMessage("pret"), postMessage);
     return;
   }
   // Seule la dernière image demandée compte.

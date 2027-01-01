@@ -10,9 +10,18 @@ export const ONDES = 5;
 /** Nombres par lien (x, y, courbe, phase, pousse, largeur, force, couleur) et par lueur (x, y, taille, force, anneau, couleur). */
 export const PAR_LIEN = 10, PAR_LUEUR = 8;
 
+/** Ce que le globe a trouvé sur ce PC : le nom de la carte graphique, si elle sert vraiment, et la finesse retenue (0 : la plus fine). */
+export interface Reglage { carte: string; moteur: "carte" | "processeur" | "aucun"; palier: number }
+/** Le dernier réglage trouvé, pour « Paramètres ». */
+export const reglageTrouve = (): Reglage | null => { try { return JSON.parse(localStorage.getItem("affichage") ?? "null"); } catch { return null; } };
+/** Nombre de pixels au plus, du plus fin au plus léger. */
+const PALIERS = [2.4e6, 1e6, 4.5e5, 2.5e5];
+
 /** Tout ce qu'il faut pour une image. Les places sont en pixels depuis la box. */
 export interface Vue {
   l: number; h: number; dpr: number; R: number; t: number;
+  /** L'animation est coupée : une image identique à la précédente n'est pas redessinée. */
+  fige: boolean;
   /** Cosinus et sinus de la rotation, puis de l'inclinaison. */
   tour: number[];
   /** Où en est le balayage d'une recherche, et sa force. */
@@ -262,11 +271,31 @@ for (let brin = 0; brin < 5; brin++) for (let i = 0; i <= 44; i++) for (const c 
 const CARRE = [-1, -1, 1, -1, -1, 1, 1, 1];
 
 /** Prépare le globe et renvoie de quoi le dessiner. Sans carte graphique, les appareils restent là, sur un fond uni. */
-export function preparerGlobe(toile: OffscreenCanvas, style: Style, pretADessiner: () => void) {
+export function preparerGlobe(toile: OffscreenCanvas, style: Style, pretADessiner: () => void, regler: (r: Reglage) => void) {
   const options = { antialias: false, depth: false, alpha: false, powerPreference: "low-power" } as const;
   // Sans vraie carte graphique, c'est le processeur qui dessine : moins de points et moins d'images.
   const rapide = toile.getContext("webgl", { ...options, failIfMajorPerformanceCaveat: true }), g = rapide ?? toile.getContext("webgl", options);
-  if (!g) return { dessiner: (_: Vue) => {} };
+  if (!g) {
+    regler({ carte: "", moteur: "aucun", palier: PALIERS.length - 1 });
+    return { dessiner: (_: Vue) => {} };
+  }
+  // Windows peut se faire passer pour une carte graphique : son nom le trahit.
+  const infos = g.getExtension("WEBGL_debug_renderer_info"), nom = infos ? String(g.getParameter(infos.UNMASKED_RENDERER_WEBGL)) : "";
+  const logiciel = !rapide || /basic render|swiftshader|llvmpipe|software/i.test(nom);
+  const carte = logiciel ? "" : (/^ANGLE \([^,]+, (.+?)(?: \(0x| Direct3D|, |\)$)/.exec(nom)?.[1] ?? nom);
+  let palier = logiciel ? PALIERS.length - 1 : 0, pause = logiciel ? 200 : 0, images = 0, temps: number[] = [], dessin = "";
+  const annoncer = () => regler({ carte, moteur: logiciel ? "processeur" : "carte", palier });
+  annoncer();
+  /** Le nom d'une carte ne dit pas sa vitesse : on chronomètre, et la finesse suit. L'écart entre les deux seuils évite les allers-retours. */
+  const juger = (ms: number) => {
+    const avant = palier;
+    if (!logiciel && ms > 12 && palier < PALIERS.length - 1) palier++;
+    else if (!logiciel && ms < 4 && palier > 0) palier--;
+    // Le dessin n'occupe jamais plus d'un tiers du temps du processeur, ni la moitié de celui d'une petite carte.
+    pause = logiciel ? Math.max(200, ms * 3) : palier > 1 ? ms * 2 : 0;
+    if (palier !== avant) { images = 0; dessin = ""; annoncer(); }
+  };
+  const pixel = new Uint8Array(4), attendre = () => g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, pixel);
   const noms = ["fond", "points", "liens", "lueurs", ...{ atmosphere: ["aretes"], terre: [], bouclier: ["aretes", "facettes"] }[style]];
   const trait: [string, number][] = [["lieu", 3], ["trait", 3]], [traits, pleins] = style === "bouclier" ? alveoles() : [style === "atmosphere" ? reseau(300) : [], []];
   const donnees: Record<string, [number[], [string, number][]]> = {
@@ -280,6 +309,7 @@ export function preparerGlobe(toile: OffscreenCanvas, style: Style, pretADessine
 
   const monter = () => {
     pieces = null;
+    dessin = "";
     enCours = noms.map((nom) => {
       const p = g.createProgram()!;
       for (const [genre, source] of [[g.VERTEX_SHADER, PROGRAMMES[nom][0]], [g.FRAGMENT_SHADER, PROGRAMMES[nom][1]]] as const) {
@@ -303,6 +333,7 @@ export function preparerGlobe(toile: OffscreenCanvas, style: Style, pretADessine
       g.texImage2D(g.TEXTURE_2D, 0, g.RGB, g.RGB, g.UNSIGNED_BYTE, photo);
       g.generateMipmap(g.TEXTURE_2D);
       g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR);
+      dessin = "";
     } catch (e) {
       console.error("Carte de la Terre :", e);
     }
@@ -345,12 +376,19 @@ export function preparerGlobe(toile: OffscreenCanvas, style: Style, pretADessine
 
   return {
     dessiner(v: Vue) {
-      if (!finir() || !pieces || (!rapide && performance.now() - dernier < 200)) return;
+      if (!finir() || !pieces || performance.now() - dernier < pause) return;
+      const voulu = v.fige ? [v.l, v.h, v.dpr, v.R, ...v.tour, ...v.couleurs, ...v.liens, ...v.lueurs].join() : "";
+      if (voulu && voulu === dessin) return;
+      dessin = voulu;
       dernier = performance.now();
       // Sur un très grand écran, quelques pixels de moins : l'œil ne le voit pas, la carte graphique si.
-      const dpr = Math.min(v.dpr, Math.sqrt((rapide ? 2.4e6 : 2.5e5) / Math.max(1, v.l * v.h)));
+      const dpr = Math.min(v.dpr, Math.sqrt(PALIERS[palier] / Math.max(1, v.l * v.h)));
       const [large, haut] = [Math.round(v.l * dpr), Math.round(v.h * dpr)];
       if (toile.width !== large || toile.height !== haut) [toile.width, toile.height] = [large, haut];
+      // Les toutes premières images préparent encore la carte graphique : elles ne comptent pas.
+      const chrono = ++images > 4 && (images < 24 || images % 30 === 0);
+      if (chrono) attendre();
+      const depart = performance.now();
       const sphere = (nom: string, mode: number) => {
         const { u, nombre, lier } = pieces![nom];
         lier();
@@ -387,6 +425,10 @@ export function preparerGlobe(toile: OffscreenCanvas, style: Style, pretADessine
         const [x, y, taille, force, anneau, r, vert, b] = v.lueurs.subarray(i, i + PAR_LUEUR);
         g.uniform2f(lueur.u.lieu, x, y); g.uniform1f(lueur.u.taille, taille); g.uniform1f(lueur.u.force, force); g.uniform1f(lueur.u.anneau, anneau); g.uniform3f(lueur.u.couleur, r, vert, b);
         g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+      }
+      if (chrono) {
+        attendre();
+        if (temps.push(performance.now() - depart) === 6) { juger(temps.sort((a, b) => a - b)[3]); temps = []; }
       }
     },
   };

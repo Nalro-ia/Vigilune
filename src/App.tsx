@@ -5,7 +5,7 @@ import {
   type Appareil, type Etat, type Ouverture, type Porte, type Service,
 } from "./coeur";
 import { allure, Carte, ICONES } from "./Carte";
-import { styleChoisi, type Style } from "./globe";
+import { reglageTrouve, styleChoisi, type Style } from "./globe";
 import imageAtmosphere from "./globes/atmosphere.jpg";
 import imageBouclier from "./globes/bouclier.jpg";
 import imageTerre from "./globes/terre.jpg";
@@ -1299,8 +1299,10 @@ const GLOBES: [Style, string, string, string][] = [
   ["bouclier", "Bouclier", "Un champ de force, et trois sentinelles qui en font le tour.", imageBouclier],
   ["atmosphere", "Atmosphère", "Une planète d'énergie, ses aurores et son lever d'étoile.", imageAtmosphere],
 ];
+const FINESSES = ["la plus fine", "fine", "moyenne", "légère"];
 function ChoixGlobe() {
   const [style, setStyle] = useState(styleChoisi);
+  const reglage = reglageTrouve();
   return (
     <Bloc classe="large" dessin={DESSINS.globe} titre="Globe de l'accueil" statut={GLOBES.find(([s]) => s === style)![1]} note="Il montre les mêmes appareils et les mêmes couleurs. Seul le décor change.">
       <div className="globes" role="radiogroup" aria-label="Globe de l'accueil">
@@ -1312,6 +1314,9 @@ function ChoixGlobe() {
           </label>
         ))}
       </div>
+      {reglage && <p>{reglage.moteur === "carte" ? <>Réglé tout seul pour ce PC : <b>{reglage.carte || "carte graphique"}</b>, finesse <b>{FINESSES[reglage.palier]}</b>. Si le globe ralentit, Vigilune l'allège d'elle-même.</>
+        : reglage.moteur === "processeur" ? "Réglé tout seul pour ce PC : sans carte graphique utilisable, le processeur dessine un globe plus léger et moins animé."
+        : "Ce PC ne peut pas afficher le globe en 3D : les appareils restent visibles sur un fond uni."}</p>}
       <p><small>Terre de nuit : photo de la NASA (Earth Observatory).</small></p>
     </Bloc>
   );

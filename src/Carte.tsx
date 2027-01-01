@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { laBox, nomAppareil, wifi, type Appareil, type Etat } from "./coeur";
 import { activite } from "./Debit";
-import { ONDES, TRANCHES, type Style, type Vue } from "./globe";
+import { ONDES, TRANCHES, type Reglage, type Style, type Vue } from "./globe";
 
 /** Couleurs de la carte, en rouge, vert, bleu. */
 const TEINTES = { connu: "61,214,140", a_identifier: "240,178,74", surveille: "196,150,255", bloque: "255,112,112", absent: "110,124,142", noyau: "96,214,232", reseau: "90,155,255" };
@@ -163,7 +163,7 @@ export function Carte({ style, etat, enLigne, choisi, choisir, anime, alertes, m
   useEffect(() => {
     const calme = !anime, surface = toile.current!;
     const globe = new Worker(new URL("./globe.worker.ts", import.meta.url), { type: "module" });
-    globe.onmessage = () => surface.classList.add("pret");
+    globe.onmessage = ({ data }: MessageEvent<"pret" | Reglage>) => { if (data === "pret") surface.classList.add("pret"); else localStorage.setItem("affichage", JSON.stringify(data)); };
     const horsFenetre = surface.transferControlToOffscreen();
     globe.postMessage({ toile: horsFenetre, style }, [horsFenetre]);
     const couleurs = new Float32Array(TRANCHES * 3), debut = performance.now();
@@ -350,7 +350,7 @@ export function Carte({ style, etat, enLigne, choisi, choisir, anime, alertes, m
         teintes.set([...o.teinte, o.force * Math.max(0, 1 - age / 3) * Math.min(1, age * 6)], i * 4);
       });
       globe.postMessage({
-        l, h, dpr, R, t: t % 7200, vif, flux: flux % 1000, couleurs, ondes: lieux, teintes, filante: trace, eclat, liens: new Float32Array(liens), lueurs: new Float32Array(lueurs),
+        l, h, dpr, R, fige: calme, t: t % 7200, vif, flux: flux % 1000, couleurs, ondes: lieux, teintes, filante: trace, eclat, liens: new Float32Array(liens), lueurs: new Float32Array(lueurs),
         tour: [Math.cos(tourne), Math.sin(tourne), Math.cos(penche), Math.sin(penche)],
         balai: [-Math.PI + balai * 2 * Math.PI, balai < 0 ? 0 : 0.8 * Math.min(1, balai * 4) * Math.min(1, (1.25 - balai) * 3)],
       } satisfies Vue);
