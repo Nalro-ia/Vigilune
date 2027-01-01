@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { attendreTauri } from "./coeur";
 import "./styles.css";
 
-createRoot(document.getElementById("racine")!).render(<App />);
+attendreTauri().then(() => createRoot(document.getElementById("racine")!).render(<App />));

@@ -9,6 +9,13 @@ export const invoke = <T = unknown>(commande: string, donnees?: Record<string, u
     refus.length = Math.min(refus.length, 8);
     throw e;
   });
+/** La page peut s'ouvrir un instant avant que Tauri ne la connaisse : il refuse alors tout, sans rien exécuter. On attend qu'il réponde, 10 secondes au plus. */
+export async function attendreTauri() {
+  for (const fin = Date.now() + 10_000; Date.now() < fin; await new Promise((r) => setTimeout(r, 50))) {
+    const refuse = await appeler("etat").then(() => false, (e) => String(e).includes("failed to acquire webview reference"));
+    if (!refuse) return;
+  }
+}
 export const lireRapport = () => appeler<string>("rapport", { erreurs: refus });
 export const enregistrerRapport = (texte: string) => appeler<string>("enregistrer_rapport", { texte });
 export const pageProblemes = () => appeler("page_problemes");

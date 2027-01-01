@@ -33,6 +33,8 @@ export default function App() {
   const [etat, setEtat] = useState<Etat | null>(null);
   const [page, setPage] = useState<Page>("accueil");
   const [erreur, setErreur] = useState("");
+  /** Une lecture ratée s'oublie dès que la suivante réussit. */
+  const [lecture, setLecture] = useState("");
   const [onglet, setOnglet] = useState<Onglet | null>(null);
   const [plusTard, setPlusTard] = useState("");
   const contenu = useRef<HTMLElement>(null);
@@ -40,7 +42,7 @@ export default function App() {
   useEffect(() => { contenu.current?.scrollTo(0, 0); }, [page]);
 
   const charger = useCallback(() => {
-    lireEtat().then(setEtat, (e) => setErreur(String(e)));
+    lireEtat().then((e) => { setEtat(e); setLecture(""); }, (e) => setLecture(String(e)));
   }, []);
   useEffect(() => {
     charger();
@@ -59,7 +61,7 @@ export default function App() {
     action.then(charger, (e) => setErreur(String(e)));
   };
 
-  if (!etat) return <main className="attente">{erreur || "Vigilune démarre…"}</main>;
+  if (!etat) return <main className="attente">{lecture || "Vigilune démarre…"}</main>;
 
   const aVoir = portesAVoir(etat);
   const portesBox = etat.ouvertures.filter((o) => o.nouveau).length;
@@ -72,7 +74,7 @@ export default function App() {
     protection: [Number(etat.barrage && !etat.box.connectee), "blocage en panne"],
     box: [portesBox, "nouvelles portes"],
   };
-  const probleme = erreur || etat.erreur;
+  const probleme = erreur || lecture || etat.erreur;
 
   return (
     <div className="cadre">
