@@ -17,7 +17,7 @@
 ### Voir sa maison
 
 - **Carte vivante** : chaque appareil relié à la box, en ligne ou non, et une alerte à chaque nouvel arrivant. Dans une maison très équipée, les noms qui n'ont pas la place se cachent et se lisent au passage de la souris ; ceux des appareils inconnus, en alerte, surveillés ou bloqués restent affichés.
-- **Trois globes au choix** : la Terre de nuit, un Bouclier ou une Atmosphère. La lumière court plus vite quand la maison échange davantage avec Internet. Le bouton **Animation** arrête le mouvement.
+- **Trois globes au choix** : la Terre, un Bouclier ou une Atmosphère. La Terre s'ouvre sur votre région, de jour ou de nuit selon l'heure et le fuseau horaire du PC, sans rien demander à Internet. La lumière court plus vite quand la maison échange davantage avec Internet. Le bouton **Animation** arrête le mouvement.
 - **Débit en direct** : ce qui passe par ce PC, chaque seconde, et par toute la maison quand la box le dit. Vigilune lit des compteurs : ce n'est pas un test de vitesse, rien n'est téléchargé.
 - **Présence sur 7 jours** : dans la fiche de chaque appareil, les heures où il était là. Un inconnu présent toutes les nuits se voit d'un coup d'œil.
 - **« C'est quoi, cet appareil ? »** : marque, nom, indices, et un pas à pas pour le reconnaître. Pour un téléphone, un code à scanner suffit : il dit lui-même qui il est.
@@ -40,6 +40,22 @@
 
 - **Fenêtre fermée, la veille continue** près de l'horloge. Elle peut démarrer avec Windows.
 - **Légère** : fenêtre fermée, la veille prend autour de 1 % d'un cœur du processeur. La carte s'affiche en une à deux secondes ; animée, elle prend 20 à 30 % d'un cœur, moins si vous coupez l'animation (mesuré sur un PC de bureau).
+- **Réglée sur votre PC** : Vigilune reconnaît la carte graphique, chronomètre le globe et baisse sa finesse s'il ralentit. Sans carte graphique, le processeur dessine un globe plus léger ; sans aucune 3D, un schéma simple le remplace. Le réglage trouvé se lit dans **Paramètres → Globe de l'accueil**.
+
+<details>
+<summary>Ce qui a été mesuré sans carte graphique</summary>
+
+Ces cas sont **simulés** sur un PC de bureau rapide (Core i7-6700K), avec le globe Terre et la maison inventée. Aucun vrai PC modeste n'a encore été essayé : le vôtre peut être plus lent.
+
+| Cas simulé | Processeur, en % d'un cœur | Images par seconde |
+|---|---|---|
+| Sans carte graphique, un seul cœur | environ 50 % | 3 |
+| Sans carte graphique, animation coupée | environ 2 % | image fixe |
+| Sans aucune 3D | environ 20 % | schéma simple |
+
+Dans ces trois cas, tous les clics essayés ont ouvert la fiche de l'appareil.
+
+</details>
 - **Mises à jour proposées** : au démarrage, puis une fois par jour. Rien ne s'installe sans votre clic, et un installeur qui n'est pas signé avec la clé du projet est refusé.
 
 ## En images
@@ -150,7 +166,7 @@ Tauri 2, cœur en Rust (`src-tauri/src`), écran en React (`src`), mémoire SQLi
 | `demo.rs` | la maison inventée |
 | `src/App.tsx`, `src/Journal.tsx`, `src/Debit.tsx`, `src/Presence.tsx` | les pages, le journal, les cadres du débit, l'historique de présence |
 | `src/coeur.ts` | les demandes de l'écran au cœur en Rust |
-| `src/Carte.tsx`, `src/globe.ts`, `src/globe.worker.ts` | la carte vivante ; le globe (Terre, Bouclier ou Atmosphère) est dessiné à part par la carte graphique, pour ne pas figer la fenêtre |
+| `src/Carte.tsx`, `src/globe.ts`, `src/globe.worker.ts` | la carte vivante ; le globe (Terre, Bouclier ou Atmosphère) est dessiné à part par la carte graphique, avec une finesse réglée selon sa vitesse, pour ne pas figer la fenêtre |
 
 Pour ajouter une box, `freebox.rs` sert de modèle : lire, prévoir, bloquer, relire pour confirmer, et tout remettre en place.
 

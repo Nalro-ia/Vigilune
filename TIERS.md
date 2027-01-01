@@ -30,9 +30,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ```
 
-## Terre de nuit
+## Terre du globe
 
-`src/globes/nasa-terre-de-nuit.jpg` (la Terre de nuit du globe de l'accueil) est une réduction de l'image [Black Marble 2016](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/) de la NASA (NASA Earth Observatory). Son aperçu `src/globes/terre.jpg` en est tiré. La NASA ne soutient ni ce programme ni son auteur.
+`src/globes/nasa-terre-de-nuit.jpg` (la Terre de nuit du globe de l'accueil) est une réduction de l'image [Black Marble 2016](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/) de la NASA (NASA Earth Observatory). Son aperçu `src/globes/terre.jpg` en est tiré. Les couleurs de jour sont recréées par Vigilune à partir de cette même image : ce n'est pas une photo de jour. La NASA ne soutient ni ce programme ni son auteur.
 
 ## Réseaux dangereux connus
 
