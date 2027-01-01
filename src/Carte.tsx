@@ -34,8 +34,8 @@ interface Neurone {
   a: Appareil; teinte: string; enLigne: boolean; cable: boolean; faible: boolean;
   /** En ligne : une place dans la sphère, en angle et en part du rayon. */
   angle: number; loin: number;
-  /** Hors ligne : une place dehors, à gauche (-1) ou à droite (1), à cette hauteur de 0 à 1. */
-  cote: number; hauteur: number; colonne: number;
+  /** Hors ligne : une place dehors, à gauche (-1) ou à droite (1), et son rang dans cette file. */
+  cote: number; rang: number; file: number;
   x: number; y: number; phase: number; courbe: number;
   vie: Vie;
 }
@@ -58,6 +58,26 @@ interface Vie {
 const rvb = (teinte: string) => teinte.split(",").map((v) => +v / 255);
 const [CYAN, BLEU, ROUGE] = [TEINTES.noyau, TEINTES.reseau, TEINTES.bloque].map(rvb);
 
+/** Quand la place manque, les noms gardés en premier : ce qui demande un regard, puis les appareils des personnes. */
+function importance({ a, enLigne }: Neurone, alerte: boolean, montre: boolean) {
+  if (montre) return 0;
+  if (alerte) return 1;
+  if (a.nouveau || a.bloque || a.statut !== "connu") return 2;
+  const genre = ["ordinateur", "telephone", "tablette"].includes(a.type) ? 3 : ["objet", "autre"].includes(a.type) ? 5 : 4;
+  return genre + (enLigne ? 0 : 3);
+}
+
+/** Des cercles de plus en plus larges, chacun avec sa part d'appareils : les premiers près du noyau. */
+function enCercles(appareils: Appareil[]) {
+  const cercles = appareils.length > 45 ? [0.34, 0.52, 0.7, 0.88] : [0.44, 0.65, 0.86];
+  let debut = 0;
+  return cercles.flatMap((loin, c) => {
+    const combien = Math.round(((appareils.length - debut) * loin) / cercles.slice(c).reduce((s, v) => s + v, 0));
+    const part = appareils.slice(debut, (debut += combien));
+    return part.map((a, i) => ({ a, loin, angle: -Math.PI / 2 + ((i + (c % 2) / 2) * 2 * Math.PI) / part.length }));
+  });
+}
+
 /** Dans la sphère : le Wi-Fi sur le grand cercle, les câbles près du noyau. Dehors : ceux qui sont partis. */
 function placer(etat: Etat, enLigne: (a: Appareil) => boolean, avant: Map<string, Neurone>): Neurone[] {
   const ouverture = avant.size === 0;
@@ -69,7 +89,7 @@ function placer(etat: Etat, enLigne: (a: Appareil) => boolean, avant: Map<string
   const neurone = (a: Appareil, place: Partial<Neurone>): Neurone => {
     const r = hasard(a.mac), present = enLigne(a), cable = a.lien === "câble";
     const n: Neurone = {
-      a, angle: 0, loin: 0, cote: 0, hauteur: 0, colonne: 0, ...place, cable, enLigne: present, teinte: TEINTES[allure(a, present)],
+      a, angle: 0, loin: 0, cote: 0, rang: 0, file: 0, ...place, cable, enLigne: present, teinte: TEINTES[allure(a, present)],
       faible: present && !cable && a.mesure > 0 && wifi(a).note === "faible",
       phase: r() * 6.28, courbe: (r() - 0.5) * 0.5,
       x: NaN, y: NaN,
@@ -90,7 +110,7 @@ function placer(etat: Etat, enLigne: (a: Appareil) => boolean, avant: Map<string
   // Au-delà de onze, le grand cercle serait trop serré : les suivants passent près du noyau.
   const wifis = dedans.filter((a) => a.lien !== "câble");
   const grand = wifis.slice(0, 11), petit = [...dedans.filter((a) => a.lien === "câble"), ...wifis.slice(11)];
-  const pas = (2 * Math.PI) / Math.max(grand.length, 1), parColonne = 6;
+  const pas = (2 * Math.PI) / Math.max(grand.length, 1);
   // Chacun sort du côté où il se trouvait, et n'en change plus tant qu'il est dehors.
   const gauche: Appareil[] = [], droite: Appareil[] = [], libres: Appareil[] = [];
   for (const a of dehors) {
@@ -98,16 +118,16 @@ function placer(etat: Etat, enLigne: (a: Appareil) => boolean, avant: Map<string
     (cote < 0 ? gauche : cote > 0 ? droite : libres).push(a);
   }
   for (const a of libres) (gauche.length <= droite.length ? gauche : droite).push(a);
+  // Et s'ils sont trop nombreux là aussi, toute la sphère s'organise en cercles.
+  const serre = petit.length > 11;
   return [
-    ...grand.map((a, i) => neurone(a, { angle: -Math.PI / 2 + i * pas, loin: 0.79 })),
+    ...(serre ? enCercles([...dedans.filter((a) => a.lien === "câble"), ...wifis]).map(({ a, ...ou }) => neurone(a, ou)) : []),
+    ...(serre ? [] : grand).map((a, i) => neurone(a, { angle: -Math.PI / 2 + i * pas, loin: 0.79 })),
     // Entre deux nerfs du grand cercle, pour ne pas se trouver sur leur passage.
-    ...petit.map((a, i) => neurone(a, { angle: -Math.PI / 2 + (Math.floor((i * Math.max(grand.length, petit.length)) / petit.length) + 0.5) * (grand.length >= petit.length ? pas : (2 * Math.PI) / petit.length), loin: 0.45 })),
+    ...(serre ? [] : petit).map((a, i) => neurone(a, { angle: -Math.PI / 2 + (Math.floor((i * Math.max(grand.length, petit.length)) / petit.length) + 0.5) * (grand.length >= petit.length ? pas : (2 * Math.PI) / petit.length), loin: 0.45 })),
     ...[-1, 1].flatMap((cote) => {
       const file = cote < 0 ? gauche : droite;
-      return file.map((a, i) => {
-        const colonne = Math.floor(i / parColonne);
-        return neurone(a, { cote, colonne, hauteur: ((i % parColonne) + 0.5) / Math.min(parColonne, file.length - colonne * parColonne) });
-      });
+      return file.map((a, rang) => neurone(a, { cote, rang, file: file.length }));
     }),
   ];
 }
@@ -124,6 +144,11 @@ export function Carte({ style, etat, enLigne, choisi, choisir, anime, alertes, m
   neurones.current = placer(etat, enLigne, new Map(neurones.current.map((n) => [n.a.mac, n])));
   const choix = useRef(choisi);
   choix.current = choisi;
+  /** Les noms sont à répartir de nouveau : la liste, les alertes ou la taille ont changé. */
+  const aRanger = useRef(true);
+  aRanger.current = true;
+  const enAlerte = useRef(alertes);
+  enAlerte.current = alertes;
   /** Les appareils que l'on fait briller un moment ; les autres s'effacent. */
   const brillent = useRef(montres);
   brillent.current = montres;
@@ -167,13 +192,35 @@ export function Carte({ style, etat, enLigne, choisi, choisir, anime, alertes, m
       // Les appareils suivent la sphère : sans cela, ils sembleraient en sortir puis y rentrer.
       if (R0) for (const n of neurones.current) [n.x, n.y] = [l / 2 + (n.x - l0 / 2) * R / R0, h / 2 + (n.y - h0 / 2) * R / R0];
       cadre.current!.style.setProperty("--k", k.toFixed(3));
+      aRanger.current = true;
     };
     /** La place d'un appareil au repos. */
     const place = (n: Neurone) => {
-      const marge = l / 2 - R;
-      return n.cote
-        ? [l / 2 + n.cote * (R + marge * (n.colonne ? 0.82 : 0.5)), 34 + (h - 90) * n.hauteur]
-        : [l / 2 + Math.cos(n.angle) * R * n.loin, h / 2 - 8 * k + Math.sin(n.angle) * R * n.loin];
+      if (n.cote) {
+        // Six par colonne, et davantage quand il y a plus de deux colonnes à remplir.
+        const rangs = n.file <= 12 ? 6 : Math.max(6, Math.floor((h - 90) / (76 * k)));
+        const colonne = Math.floor(n.rang / rangs), colonnes = Math.ceil(n.file / rangs);
+        const part = colonnes < 3 ? [0.5, 0.82][colonne] : 0.3 + (0.52 * colonne) / (colonnes - 1);
+        return [l / 2 + n.cote * (R + (l / 2 - R) * part), 34 + (h - 90) * (((n.rang % rangs) + 0.5) / Math.min(rangs, n.file - colonne * rangs))];
+      }
+      return [l / 2 + Math.cos(n.angle) * R * n.loin, h / 2 - 8 * k + Math.sin(n.angle) * R * n.loin];
+    };
+    /** Un nom ne s'affiche que s'il ne couvre ni un autre nom ni un appareil. Les autres se lisent au survol.
+        Celui d'un appareil à vérifier, inconnu, surveillé ou bloqué reste toujours lisible. */
+    const ranger = () => {
+      aRanger.current = false;
+      const liste = neurones.current.map((n) => ({ n, b: boutons.current.get(n.a.mac), lieu: place(n), rang: importance(n, enAlerte.current.has(n.a.mac), brillent.current.has(n.a.mac)) }));
+      const ronds = [...liste.map(({ n, lieu: [x, y] }) => ({ n, x, y, r: 26 * k })), { n: null, x: l / 2, y: h / 2, r: 46 * k }];
+      const pris: number[][] = [];
+      for (const { n, b, rang, lieu: [x, y] } of liste.sort((p, q) => p.rang - q.rang)) {
+        if (!b) continue;
+        const demi = ((b.lastElementChild as HTMLElement).offsetWidth / 2 - 6) * k, haut = y + 29 * k, bas = y + 48 * k;
+        const couvre = ronds.some((o) => o.n !== n && Math.hypot(o.x - Math.max(x - demi, Math.min(o.x, x + demi)), o.y - Math.max(haut, Math.min(o.y, bas))) < o.r);
+        const fort = rang < 3 && couvre, gene = rang > 2 && (couvre || pris.some(([g, t, d, f]) => x - demi < d && x + demi > g && haut < f && bas > t));
+        if (!gene) pris.push([x - demi, haut, x + demi, bas]);
+        b.toggleAttribute("data-muet", gene);
+        b.toggleAttribute("data-fort", fort);
+      }
     };
     /** Le bord de la fiche où arrive le trait de l'appareil choisi. */
     let attache: [number, number] | null = null;
@@ -195,6 +242,7 @@ export function Carte({ style, etat, enLigne, choisi, choisir, anime, alertes, m
       ms = Math.max(ms, avant);
       const t = calme ? 0 : (ms - debut) / 1000, dt = Math.min(0.1, (ms - avant) / 1000);
       avant = ms;
+      if (aRanger.current) ranger();
       const cx = l / 2, cy = h / 2, liste = neurones.current;
       /** Un glissement de même allure, quel que soit le nombre d'images par seconde. */
       const glisser = (part: number) => (calme ? 1 : 1 - Math.pow(1 - part, dt * 33));

@@ -452,7 +452,7 @@ function Accueil({ etat, traiter, agir, aller, programmes }: { etat: Etat; trait
             fiche={appareil && <Fiche a={appareil} etat={etat} agir={agir} fermer={() => setChoisi("")} />} />
           <p className="legende">
               <span className="connu">De la maison</span><span className="a_identifier">À identifier</span><span className="surveille">Surveillé</span><span className="bloque">Bloqué</span><span className="absent">Hors ligne</span>
-              <small>Dans la sphère : en ligne. Dehors : déconnecté. Trait épais : câble. Trait fin : Wi-Fi faible. Plus la lumière va vite et brille, plus la maison échange avec Internet. Cliquez sur un appareil pour l'ouvrir.</small>
+              <small>Dans la sphère : en ligne. Dehors : déconnecté. Trait épais : câble. Trait fin : Wi-Fi faible. Plus la lumière va vite et brille, plus la maison échange avec Internet. Cliquez sur un appareil pour l'ouvrir.{etat.appareils.length > 20 && " Quand la place manque, certains noms se cachent : passez la souris sur l'appareil pour les lire."}</small>
           </p>
         </section>
       )}

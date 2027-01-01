@@ -265,6 +265,13 @@ code { font-family: Consolas, monospace; font-size: 13.5px; }
 .neurone svg { width: 25px; }
 .neurone .nom { max-width: 128px; padding: 0 6px; overflow: hidden; text-shadow: 0 0 2px #04070c, 0 0 4px #04070c, 0 0 7px #04070c; font-size: 12.5px; line-height: 19px; text-overflow: ellipsis; }
 .neurone.absent .nom, .neurone.absent svg { color: var(--doux); }
+/* Faute de place, un nom se cache ; il revient, lisible par-dessus les autres, dès qu'on vise son appareil. */
+.neurone .nom { border-radius: 6px; transition: opacity .2s; }
+.neurone[data-muet] .nom { opacity: 0; }
+.neurone[data-fort] { z-index: 1; }
+.neurone[data-fort] .nom { background: #0b1116d9; }
+.neurone:hover, .neurone:focus-visible, .neurone[aria-pressed=true] { z-index: 2; }
+.neurone[data-muet]:is(:hover, :focus-visible, [aria-pressed=true]) .nom { opacity: 1; max-width: 220px; background: #0b1116ee; }
 .neurone:focus-visible { outline-offset: 4px; border-radius: 10px; }
 .volet { position: absolute; left: 0; top: 0; z-index: 3; width: min(348px, 100% - 24px); max-height: calc(100% - 24px); visibility: hidden; }
 .fiche { --teinte: var(--vert); display: flex; flex-direction: column; max-height: inherit; overflow: hidden; border: 1px solid color-mix(in srgb, var(--teinte) 45%, transparent); border-radius: 16px; background: linear-gradient(160deg, color-mix(in srgb, var(--teinte) 13%, #101722), #0c121b 42%); box-shadow: 0 18px 50px #000a, 0 0 34px color-mix(in srgb, var(--teinte) 14%, transparent); animation: ouvrir .2s ease-out; }
