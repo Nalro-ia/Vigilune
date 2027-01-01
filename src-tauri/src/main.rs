@@ -997,6 +997,21 @@ fn montrer(app: &AppHandle) {
     });
 }
 
+/// Endort la page quand la fenêtre est réduite dans la barre des tâches, la réveille quand elle revient.
+/// Sans cela, WebView2 se croit toujours à l'écran et le globe continue d'être dessiné pour personne.
+fn endormir(f: &tauri::Window) {
+    static REDUITE: AtomicBool = AtomicBool::new(false);
+    let Ok(reduite) = f.is_minimized() else { return };
+    if REDUITE.swap(reduite, Ordering::Relaxed) == reduite {
+        return;
+    }
+    if let Some(page) = f.app_handle().get_webview_window("main") {
+        let _ = page.with_webview(move |v| {
+            let _ = unsafe { v.controller().SetIsVisible(!reduite) };
+        });
+    }
+}
+
 /// Ce que la fenêtre retient. Pas la visibilité : c'est le mode de lancement qui en décide.
 fn memoire_fenetre() -> StateFlags {
     StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED
@@ -1134,6 +1149,7 @@ fn main() {
             WindowEvent::CloseRequested { .. } => {
                 let _ = f.app_handle().save_window_state(memoire_fenetre());
             }
+            WindowEvent::Resized(_) => endormir(f),
             WindowEvent::Destroyed => {
                 if let Some(s) = f.try_state::<Partage>() {
                     *s.page.lock().unwrap_or_else(|e| e.into_inner()) = None;
